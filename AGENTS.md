@@ -18,6 +18,7 @@ docs/03_instructions.md
 - アウトライン（目次）機能: docs/adr/design_outline_feature.md
 - プレビュー拡張機能: docs/adr/preview-extensions.md
 - 検索・ウィジェットのソート拡張: docs/adr/search_sort_widget.md
+- 起動時ワークスペース設定機能: docs/adr/startup-workspace.md
 - タスク一覧管理: docs/adr/task-list.md
 - タスクソート・ネスト追従: docs/adr/task-sort-and-nest.md
 - Wikiリンク・独自記法パース設計: docs/adr/wikiLink_obsidianMD.md
