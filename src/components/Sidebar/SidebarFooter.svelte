@@ -4,6 +4,7 @@
   import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
   import { SquarePen, Settings, SlidersHorizontal, ChevronDown, ChevronUp } from 'lucide-svelte';
   import { workspacesStore, currentWorkspaceIndex } from '../../lib/stores';
+  import { setLastWorkspaceId } from '../../lib/settings/startupSettings';
 
   // 親から受け取る変数（モーダル開閉フラグなどは双方向バインディングで親と共有します）
   export let editingListIndex: number;
@@ -24,6 +25,11 @@
   function changeWorkspace(selectedIndex: number) {
     isWorkspaceMenuOpen = false;
     if (selectedIndex === $currentWorkspaceIndex) return;
+
+    const selectedWs = $workspacesStore[selectedIndex];
+    if (selectedWs && selectedWs.category === 'Active') {
+      setLastWorkspaceId(selectedWs.id);
+    }
 
     // 別のワークスペースを「新しいウィンドウ」として開く
     const label = `ws-${Date.now()}`;

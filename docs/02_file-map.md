@@ -93,6 +93,8 @@ A03_Obcowa/
 │   │   │   ├── scrollSync.test.ts
 │   │   │   └── scrollSync.ts
 │   │   ├── settings
+│   │   │   ├── startupSettings.test.ts
+│   │   │   ├── startupSettings.ts
 │   │   │   ├── storageKeys.ts
 │   │   │   ├── theme.test.ts
 │   │   │   └── theme.ts
@@ -114,6 +116,7 @@ A03_Obcowa/
 │   │       ├── treeUtils.test.ts
 │   │       ├── treeUtils.ts
 │   │       ├── workspaceContext.ts
+│   │       ├── workspaceInit.test.ts
 │   │       ├── workspaceInit.ts
 │   │       └── workspaceManager.ts
 │   ├── routes
@@ -293,6 +296,7 @@ A03_Obcowa/
   └── import ../../lib/stores
   └── import ../../lib/tauri/generated
   └── import ../../lib/workspace/workspaceManager
+  └── import ../../lib/settings/startupSettings
 
 📄 `src/components/RightSidebar/OutlinePanel.svelte`
   └── import svelte
@@ -341,6 +345,7 @@ A03_Obcowa/
   └── import @tauri-apps/api/webviewWindow
   └── import lucide-svelte
   └── import ../../lib/stores
+  └── import ../../lib/settings/startupSettings
 
 📄 `src/components/Sidebar/SidebarHeader.svelte`
   └── import svelte
@@ -464,6 +469,13 @@ A03_Obcowa/
   └── import vitest
   └── import ./scrollSync
 
+📄 `src/lib/settings/startupSettings.test.ts`
+  └── import vitest
+  └── import ./storageKeys
+
+📄 `src/lib/settings/startupSettings.ts`
+  └── import ./storageKeys
+
 📄 `src/lib/settings/theme.test.ts`
   └── import vitest
   └── import svelte/store
@@ -518,6 +530,16 @@ A03_Obcowa/
   └── import svelte
   └── import ../tauri/generated
 
+📄 `src/lib/workspace/workspaceInit.test.ts`
+  └── import vitest
+  └── import @tauri-apps/api/core
+  └── import svelte/store
+  └── import ./workspaceInit
+  └── import ./workspaceManager
+  └── import ../settings/startupSettings
+  └── import ../stores
+  └── import ../tauri/generated
+
 📄 `src/lib/workspace/workspaceInit.ts`
   └── import @tauri-apps/api/core
   └── import ../tauri/generated
@@ -525,6 +547,7 @@ A03_Obcowa/
   └── import ../utils/pathUtils
   └── import ./treeUtils
   └── import ./workspaceManager
+  └── import ../settings/startupSettings
 
 📄 `src/lib/workspace/workspaceManager.ts`
   └── import svelte/store
@@ -553,6 +576,7 @@ A03_Obcowa/
   └── import ../components/Sidebar/SidebarLinks.svelte
   └── import ../lib/settings/theme
   └── import ../lib/settings/storageKeys
+  └── import ../lib/settings/startupSettings
   └── import ../features/styleSettings/styleStore
   └── import ../lib/stores
   └── import @tauri-apps/api/event
@@ -791,6 +815,17 @@ A03_Obcowa/
   - `export function calculateScrollTopFromRatio(ratio: number, scrollHeight: number)`
 
 ### src/lib/settings/
+- `src/lib/settings/startupSettings.test.ts` : 責務: startupSettings.ts（起動ワークスペース設定の永続化と削除時整合性）の単体テスト
+- `src/lib/settings/startupSettings.ts` : 責務: 起動時に開くワークスペース設定および最後に開いたワークスペースIDの永続化と整合性管理
+  - `export type StartupMode`
+  - `export interface StartupSettings`
+  - `export function getStartupMode()`
+  - `export function setStartupMode(mode: StartupMode)`
+  - `export function getStartupWorkspaceId()`
+  - `export function setStartupWorkspaceId(workspaceId: string | null)`
+  - `export function getLastWorkspaceId()`
+  - `export function setLastWorkspaceId(workspaceId: string | null)`
+  - `export function getStartupSettings()`
 - `src/lib/settings/storageKeys.ts` : 責務: アプリ全体で使用する localStorage のキー定数を一元管理する
   - `export const STORAGE_KEYS`
   - `export type StorageKey`
@@ -892,7 +927,9 @@ A03_Obcowa/
   - `export function setWorkspaceActions(actions: WorkspaceActionsContext)`
   - `export function getWorkspaceActions()`
   - `export function getOptionalWorkspaceActions()`
+- `src/lib/workspace/workspaceInit.test.ts` : 責務: workspaceInit.ts（初期ワークスペース決定ロジックおよびセッション初期化）の単体テスト
 - `src/lib/workspace/workspaceInit.ts` : 責務: アプリ起動時におけるワークスペースの読み込み、タブ復元、初期バックグラウンド同期
+  - `export interface ResolveInitialWorkspaceOptions`
   - `export async function restoreTabs(savedTabs: SavedTab[])`
   - `export async function initializeWorkspaceSession(searchQuery: string)`
 - `src/lib/workspace/workspaceManager.ts` : 責務: ワークスペースデータの永続化（他ウィンドウとの競合マージと保存の直列化）

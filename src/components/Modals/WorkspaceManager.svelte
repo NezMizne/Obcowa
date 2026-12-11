@@ -5,6 +5,7 @@
   import { openTabs, activeTabId, workspacesStore, currentWorkspaceIndex } from '../../lib/stores';
   import type { LinkItem } from '../../lib/tauri/generated';
   import { createDefaultWorkspace, requestSaveWorkspaces } from '../../lib/workspace/workspaceManager';
+  import { setLastWorkspaceId, handleWorkspaceDeletedFromStartupSettings } from '../../lib/settings/startupSettings';
 
   export let editingListIndex: number;
   
@@ -17,19 +18,22 @@
   async function createNewWorkspace() {
     if (!newListName) return;
 
+    const newWorkspace = createDefaultWorkspace({
+      id: Date.now().toString(),
+      name: newListName,
+      category: 'Active',
+    });
+
     workspacesStore.update(ws => [
       ...ws, 
-      createDefaultWorkspace({
-        id: Date.now().toString(),
-        name: newListName,
-        category: 'Active',
-      })
+      newWorkspace
     ]);
 
     openTabs.set([]);
     activeTabId.set(null);
 
     $currentWorkspaceIndex = $workspacesStore.length - 1;
+    setLastWorkspaceId(newWorkspace.id);
     isCreateModalOpen = false; 
     newListName = '';
     await requestSaveWorkspaces(true);
@@ -39,6 +43,8 @@
   async function deleteEditingList() {
     const isYes = await tauriConfirm("本当に削除しますか？", { title: "確認", kind: "warning" });
     if (isYes) {
+      const deletedWs = $workspacesStore[editingListIndex];
+
       workspacesStore.update(ws => {
         const newWs = [...ws];
         newWs.splice(editingListIndex, 1);
@@ -48,6 +54,16 @@
       if ($currentWorkspaceIndex >= $workspacesStore.length) {
         $currentWorkspaceIndex = Math.max(0, $workspacesStore.length - 1);
       }
+
+      if (deletedWs) {
+        const currentWs = $workspacesStore[$currentWorkspaceIndex];
+        const fallbackActiveWs =
+          currentWs && currentWs.category === 'Active'
+            ? currentWs
+            : $workspacesStore.find((w) => w.category === 'Active');
+        handleWorkspaceDeletedFromStartupSettings(deletedWs.id, fallbackActiveWs?.id ?? null);
+      }
+
       isManageModalOpen = false;
       
       await requestSaveWorkspaces(true);

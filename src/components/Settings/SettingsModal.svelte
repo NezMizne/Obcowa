@@ -6,6 +6,13 @@
   import { activeStyleSlot, customStyleSlots, defaultStyle, applyStyleToRoot } from '../../features/styleSettings/styleStore';
   import { activeTheme, type Theme, applyThemeToRoot } from '../../lib/settings/theme';
   import { STORAGE_KEYS } from '../../lib/settings/storageKeys';
+  import {
+    getStartupMode,
+    getStartupWorkspaceId,
+    setStartupMode,
+    setStartupWorkspaceId,
+    type StartupMode,
+  } from '../../lib/settings/startupSettings';
   import { editorFont, registeredTags, workspacesStore, currentWorkspaceIndex } from '../../lib/stores';
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
@@ -34,6 +41,28 @@
 
   let newTagInput = '';
   let selectedTagToRemove = '';
+
+  // 起動設定（アプリ全体）の一時編集データ
+  $: activeWorkspaces = $workspacesStore.filter((w) => w.category === 'Active');
+  let tempStartupMode: StartupMode = getStartupMode();
+  let tempStartupWorkspaceId: string = getStartupWorkspaceId() || '';
+
+  function handleStartupModeChange() {
+    if (tempStartupMode === 'fixed') {
+      const exists = activeWorkspaces.some((w) => w.id === tempStartupWorkspaceId);
+      if (!exists) {
+        const currentWs = $workspacesStore[$currentWorkspaceIndex];
+        tempStartupWorkspaceId =
+          (currentWs && currentWs.category === 'Active' ? currentWs.id : activeWorkspaces[0]?.id) || '';
+      }
+    }
+    setStartupMode(tempStartupMode);
+    setStartupWorkspaceId(tempStartupWorkspaceId || null);
+  }
+
+  function handleStartupWorkspaceChange() {
+    setStartupWorkspaceId(tempStartupWorkspaceId || null);
+  }
 
   // タグ管理の処理
   function addTag() {
@@ -122,6 +151,10 @@
     localStorage.setItem(STORAGE_KEYS.CUSTOM_STYLE_SLOTS, JSON.stringify(tempCustomSlots));
     applyStyleToRoot(tempStyle);
 
+    // 起動設定の保存
+    setStartupMode(tempStartupMode);
+    setStartupWorkspaceId(tempStartupWorkspaceId || null);
+
     workspacesStore.update(ws => {
       if (ws[$currentWorkspaceIndex]) {
         ws[$currentWorkspaceIndex].editor_font = tempStyle.editorFont;
@@ -186,6 +219,65 @@
       
       {#if activeSettingsTab === 'general'}
         <h2 class="text-lg font-bold mb-6">一般設定</h2>
+
+        <!-- 起動時に開くワークスペース設定エリア（アプリ全体） -->
+        <div class="mb-6">
+          <div class="text-sm opacity-80 mb-2">起動時に開くワークスペース (アプリ全体)</div>
+          <div
+            class="rounded p-3 border space-y-2"
+            style="background-color: color-mix(in srgb, var(--text-color) 3%, transparent); border-color: color-mix(in srgb, var(--text-color) 10%, transparent);"
+          >
+            <label class="flex items-center space-x-3 cursor-pointer">
+              <input
+                type="radio"
+                name="startupMode"
+                value="last"
+                class="cursor-pointer"
+                style="accent-color: var(--accent-color);"
+                bind:group={tempStartupMode}
+                on:change={handleStartupModeChange}
+              />
+              <span class="text-sm">最後に開いたワークスペースを開く</span>
+            </label>
+
+            <label class="flex items-center space-x-3 cursor-pointer">
+              <input
+                type="radio"
+                name="startupMode"
+                value="fixed"
+                class="cursor-pointer"
+                style="accent-color: var(--accent-color);"
+                bind:group={tempStartupMode}
+                on:change={handleStartupModeChange}
+              />
+              <span class="text-sm">指定したワークスペースを固定で開く</span>
+            </label>
+
+            <div class="pl-6 pt-1">
+              <select
+                class="w-full rounded p-2 text-sm outline-none border transition disabled:opacity-40 disabled:cursor-not-allowed"
+                style="background-color: var(--bg-color); color: var(--text-color); border-color: color-mix(in srgb, var(--text-color) 15%, transparent);"
+                bind:value={tempStartupWorkspaceId}
+                disabled={tempStartupMode !== 'fixed'}
+                on:change={handleStartupWorkspaceChange}
+              >
+                {#if activeWorkspaces.length === 0}
+                  <option value="">ワークスペースがありません</option>
+                {:else}
+                  {#if !tempStartupWorkspaceId || !activeWorkspaces.some((w) => w.id === tempStartupWorkspaceId)}
+                    <option value="" disabled>ワークスペースを選択...</option>
+                  {/if}
+                  {#each activeWorkspaces as ws (ws.id)}
+                    <option value={ws.id}>{ws.name}</option>
+                  {/each}
+                {/if}
+              </select>
+            </div>
+          </div>
+          <div class="text-xs opacity-50 mt-1">※指定したワークスペースが削除された場合は、自動的に「最後に開いたワークスペース」に戻ります。</div>
+        </div>
+
+        <hr class="mb-6 border-0 border-t" style="border-color: color-mix(in srgb, var(--text-color) 10%, transparent);">
       
         <!-- 画像フォルダの設定エリア -->
         <div class="mb-6">

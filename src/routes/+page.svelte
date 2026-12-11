@@ -18,6 +18,7 @@
   import SidebarLinks from '../components/Sidebar/SidebarLinks.svelte';
   import { activeTheme, initTheme, applyThemeToRoot } from '../lib/settings/theme';
   import { STORAGE_KEYS } from '../lib/settings/storageKeys';
+  import { setLastWorkspaceId } from '../lib/settings/startupSettings';
   import { initStyles } from '../features/styleSettings/styleStore'; 
   import { editorFont, openTabs, activeTabId, currentWorkspaceIndex, openSearchTab, registeredTags, workspacesStore } from '../lib/stores';
   import type { UnlistenFn } from '@tauri-apps/api/event';
@@ -169,10 +170,19 @@ let isSettingsOpen = false;
     applyThemeToRoot($activeTheme);
   }
 
+  // ウィンドウがフォーカスを得たときに「最後に開いたワークスペースID」を更新する
+  function handleWindowFocus() {
+    if (!isInitialized) return;
+    const currentWs = $workspacesStore[$currentWorkspaceIndex];
+    if (currentWs && currentWs.category === 'Active') {
+      setLastWorkspaceId(currentWs.id);
+    }
+  }
+
 </script>
 
 
-<svelte:window on:mousemove={doResize} on:mouseup={stopResize} />
+<svelte:window on:mousemove={doResize} on:mouseup={stopResize} on:focus={handleWindowFocus} />
 
 <main class="h-screen w-screen flex select-none transition-colors duration-200"
       style="background-color: var(--bg-color); color: var(--text-color);">

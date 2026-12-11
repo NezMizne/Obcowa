@@ -5,6 +5,51 @@ import { workspacesStore, currentWorkspaceIndex, openTabs, activeTabId, searchSt
 import { isSpecialPath, isDashboardPath, getWorkspaceIdFromDashboardPath } from '../utils/pathUtils';
 import { refreshTree } from './treeUtils';
 import { createDefaultWorkspace } from './workspaceManager';
+import { getStartupSettings, setLastWorkspaceId, type StartupMode } from '../settings/startupSettings';
+
+export interface ResolveInitialWorkspaceOptions {
+  searchQuery: string;
+  startupMode: StartupMode;
+  fixedWorkspaceId: string | null;
+  lastWorkspaceId: string | null;
+}
+
+/**
+ * URLパラメータ(?ws=)と起動設定、ワークスペース一覧から初期表示するインデックスを決定する純粋関数
+ */
+export function resolveInitialWorkspaceIndex(
+  workspaces: Workspace[],
+  options: ResolveInitialWorkspaceOptions
+): number {
+  if (workspaces.length === 0) return 0;
+
+  // 1. URLパラメータ(?ws=<index>)が有効な非負整数かつ範囲内であれば最優先
+  const params = new URLSearchParams(options.searchQuery);
+  const wsParam = params.get('ws');
+  if (wsParam !== null && /^\d+$/.test(wsParam.trim())) {
+    const parsed = parseInt(wsParam.trim(), 10);
+    if (parsed >= 0 && parsed < workspaces.length) {
+      return parsed;
+    }
+  }
+
+  // 2. 起動設定に基づくID解決（Active なワークスペースのみ対象）
+  if (options.startupMode === 'fixed' && options.fixedWorkspaceId) {
+    const fixedIndex = workspaces.findIndex(
+      (w) => w.id === options.fixedWorkspaceId && w.category === 'Active'
+    );
+    if (fixedIndex !== -1) return fixedIndex;
+  } else if (options.startupMode === 'last' && options.lastWorkspaceId) {
+    const lastIndex = workspaces.findIndex(
+      (w) => w.id === options.lastWorkspaceId && w.category === 'Active'
+    );
+    if (lastIndex !== -1) return lastIndex;
+  }
+
+  // 3. フォールバック: 最初の Active ワークスペース、それも無ければ 0
+  const firstActive = workspaces.findIndex((w) => w.category === 'Active');
+  return firstActive !== -1 ? firstActive : 0;
+}
 
 /**
  * 保存されていたタブ情報を元に、各ファイル/ダッシュボードの内容を読み込んでTabData配列を復元します。
@@ -68,16 +113,14 @@ export async function initializeWorkspaceSession(searchQuery: string): Promise<v
     ];
   }
 
-  // URLパラメータ(?ws=0など)または最初のアクティブワークスペースから初期インデックスを決定
-  let startWsIndex = 0;
-  const params = new URLSearchParams(searchQuery);
-  const wsParam = params.get('ws');
-  if (wsParam !== null) {
-    startWsIndex = parseInt(wsParam, 10);
-  } else {
-    const firstActive = loadedWorkspaces.findIndex((w) => w.category === 'Active');
-    if (firstActive !== -1) startWsIndex = firstActive;
-  }
+  // URLパラメータ(?ws=0など)または起動設定から初期インデックスを決定
+  const startupSettings = getStartupSettings();
+  const startWsIndex = resolveInitialWorkspaceIndex(loadedWorkspaces, {
+    searchQuery,
+    startupMode: startupSettings.mode,
+    fixedWorkspaceId: startupSettings.fixedWorkspaceId,
+    lastWorkspaceId: startupSettings.lastWorkspaceId,
+  });
 
   // グローバルストアに初期データをセット
   workspacesStore.set(loadedWorkspaces);
@@ -86,6 +129,10 @@ export async function initializeWorkspaceSession(searchQuery: string): Promise<v
   // ツリー最新化を待たずに、保存されていたタブと検索ソート設定を即時復元
   const ws = loadedWorkspaces[startWsIndex];
   if (ws) {
+    if (ws.category === 'Active') {
+      setLastWorkspaceId(ws.id);
+    }
+
     searchState.update(s => ({
       ...s,
       sortKey: ws.search_sort_by || 'updated',
