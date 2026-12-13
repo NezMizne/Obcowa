@@ -1,11 +1,13 @@
-// 責務: ワークスペースデータの永続化（他ウィンドウとの競合マージと保存の直列化）
+// 責務: ワークスペースデータの生成・削除・永続化（他ウィンドウとの競合マージと保存の直列化・同期）
 import { get } from 'svelte/store';
 import { invoke } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import type { VirtualNode, Workspace } from '../tauri/generated';
 import { APP_EVENTS, emitAppEvent, listenAppEvent } from '../tauri/events';
 import { workspacesStore, currentWorkspaceIndex } from '../stores';
+import { handleWorkspaceDeletedFromStartupSettings, setLastWorkspaceId } from '../settings/startupSettings';
 import type { NodeLike, TreeVirtualNode } from './workspaceContext';
+import { applyWorkspaceSession } from './workspaceSession';
 
 /**
  * Workspace 型の必須フィールドを補完したデフォルトオブジェクトを生成します。
@@ -95,6 +97,193 @@ export function requestSaveWorkspaces(forceOverwrite = false): Promise<void> {
     return saveQueue;
 }
 
+export interface WorkspaceCreationResult {
+    nextWorkspaces: Workspace[];
+    newWorkspace: Workspace;
+    nextCurrentIndex: number;
+}
+
+/**
+ * 新規ワークスペース追加後の配列と遷移先インデックスを計算する純粋関数。
+ * 空白のみの名前は無効として null を返します。
+ */
+export function computeWorkspaceCreation(
+    workspaces: Workspace[],
+    name: string,
+    id: string = Date.now().toString()
+): WorkspaceCreationResult | null {
+    const trimmedName = name.trim();
+    if (!trimmedName) return null;
+
+    const newWorkspace = createDefaultWorkspace({
+        id,
+        name: trimmedName,
+        category: 'Active',
+    });
+    const nextWorkspaces = [...workspaces, newWorkspace];
+
+    return {
+        nextWorkspaces,
+        newWorkspace,
+        nextCurrentIndex: nextWorkspaces.length - 1,
+    };
+}
+
+/**
+ * ワークスペース一覧からフォールバック先となる最初の Active ワークスペースのインデックスを返します。
+ */
+export function resolveFallbackWorkspaceIndex(workspaces: Workspace[]): number {
+    if (workspaces.length === 0) return 0;
+    const firstActiveIndex = workspaces.findIndex((w) => w.category === 'Active');
+    return firstActiveIndex !== -1 ? firstActiveIndex : 0;
+}
+
+export type WorkspaceDeletionResult =
+    | {
+          canDelete: false;
+          reason: 'out-of-bounds' | 'last-active';
+      }
+    | {
+          canDelete: true;
+          nextWorkspaces: Workspace[];
+          deletedWorkspace: Workspace;
+          nextCurrentIndex: number;
+          isCurrentDeleted: boolean;
+          fallbackActiveWorkspaceId: string | null;
+      };
+
+/**
+ * ワークスペース削除後の配列・表示インデックス・タブ切替要否を計算する純粋関数。
+ * 最後の Active ワークスペースは削除不可としてガードします。
+ */
+export function computeWorkspaceDeletion(
+    workspaces: Workspace[],
+    deletedIndex: number,
+    currentIndex: number
+): WorkspaceDeletionResult {
+    if (deletedIndex < 0 || deletedIndex >= workspaces.length) {
+        return { canDelete: false, reason: 'out-of-bounds' };
+    }
+
+    const targetWs = workspaces[deletedIndex];
+    const activeCount = workspaces.filter((w) => w.category === 'Active').length;
+    if (targetWs.category === 'Active' && activeCount <= 1) {
+        return { canDelete: false, reason: 'last-active' };
+    }
+
+    const nextWorkspaces = workspaces.filter((_, index) => index !== deletedIndex);
+    const isCurrentDeleted = deletedIndex === currentIndex;
+
+    let nextCurrentIndex: number;
+    if (isCurrentDeleted) {
+        nextCurrentIndex = resolveFallbackWorkspaceIndex(nextWorkspaces);
+    } else if (deletedIndex < currentIndex) {
+        nextCurrentIndex = currentIndex - 1;
+    } else {
+        nextCurrentIndex = currentIndex;
+    }
+
+    if (nextWorkspaces.length === 0) {
+        nextCurrentIndex = 0;
+    } else if (nextCurrentIndex < 0 || nextCurrentIndex >= nextWorkspaces.length) {
+        nextCurrentIndex = resolveFallbackWorkspaceIndex(nextWorkspaces);
+    }
+
+    const currentAfter = nextWorkspaces[nextCurrentIndex];
+    const fallbackActive =
+        currentAfter && currentAfter.category === 'Active'
+            ? currentAfter
+            : nextWorkspaces.find((w) => w.category === 'Active');
+
+    return {
+        canDelete: true,
+        nextWorkspaces,
+        deletedWorkspace: targetWs,
+        nextCurrentIndex,
+        isCurrentDeleted,
+        fallbackActiveWorkspaceId: fallbackActive?.id ?? null,
+    };
+}
+
+/**
+ * 新しいワークスペースを作成して切り替え、タブ状態・起動設定を更新し永続化します。
+ */
+export async function createWorkspace(name: string): Promise<Workspace | null> {
+    const result = computeWorkspaceCreation(get(workspacesStore), name);
+    if (!result) return null;
+
+    workspacesStore.set(result.nextWorkspaces);
+    currentWorkspaceIndex.set(result.nextCurrentIndex);
+    await applyWorkspaceSession(result.newWorkspace);
+    setLastWorkspaceId(result.newWorkspace.id);
+    await requestSaveWorkspaces(true);
+
+    return result.newWorkspace;
+}
+
+/**
+ * 指定インデックスのワークスペースを削除し、インデックス補正・タブ復元・起動設定整合・永続化を行います。
+ */
+export async function deleteWorkspace(targetIndex: number): Promise<boolean> {
+    const result = computeWorkspaceDeletion(
+        get(workspacesStore),
+        targetIndex,
+        get(currentWorkspaceIndex)
+    );
+    if (!result.canDelete) return false;
+
+    workspacesStore.set(result.nextWorkspaces);
+    currentWorkspaceIndex.set(result.nextCurrentIndex);
+
+    if (result.isCurrentDeleted) {
+        const nextWs = result.nextWorkspaces[result.nextCurrentIndex];
+        await applyWorkspaceSession(nextWs);
+        if (nextWs && nextWs.category === 'Active') {
+            setLastWorkspaceId(nextWs.id);
+        }
+    }
+
+    handleWorkspaceDeletedFromStartupSettings(
+        result.deletedWorkspace.id,
+        result.fallbackActiveWorkspaceId
+    );
+
+    await requestSaveWorkspaces(true);
+    return true;
+}
+
+/**
+ * 最新ワークスペース一覧を受け取ってストアと表示インデックスを同期します。
+ * 他ウィンドウから表示中のワークスペースが削除された場合は先頭の Active へフォールバックし、タブを復元します。
+ */
+export async function syncWorkspacesFromLatest(latestWorkspaces: Workspace[]): Promise<void> {
+    const currentList = get(workspacesStore);
+    const currentIndex = get(currentWorkspaceIndex);
+    const currentWs = currentList[currentIndex];
+
+    // グローバルStoreを最新データに置き換え
+    workspacesStore.set(latestWorkspaces);
+
+    if (!currentWs) {
+        const fallbackIndex = resolveFallbackWorkspaceIndex(latestWorkspaces);
+        currentWorkspaceIndex.set(fallbackIndex);
+        await applyWorkspaceSession(latestWorkspaces[fallbackIndex]);
+        return;
+    }
+
+    // 他ウィンドウでの追加/削除でインデックスがズレても、今開いているワークスペースを見失わないよう補正
+    const newIndex = latestWorkspaces.findIndex((w) => w.id === currentWs.id);
+    if (newIndex !== -1) {
+        currentWorkspaceIndex.set(newIndex);
+        return;
+    }
+
+    // 表示中ワークスペースが他ウィンドウから削除された場合のフォールバック
+    const fallbackIndex = resolveFallbackWorkspaceIndex(latestWorkspaces);
+    currentWorkspaceIndex.set(fallbackIndex);
+    await applyWorkspaceSession(latestWorkspaces[fallbackIndex]);
+}
+
 /**
  * ウィンドウ間でのワークスペース更新通知リスナーを初期化します。
  */
@@ -102,20 +291,7 @@ export async function initWorkspaceSyncListener(): Promise<UnlistenFn> {
     return listenAppEvent(APP_EVENTS.WORKSPACES_UPDATED, async () => {
         try {
             const latestWorkspaces = await invoke<Workspace[]>('load_workspaces');
-            const currentList = get(workspacesStore);
-            const currentIndex = get(currentWorkspaceIndex);
-            const currentWs = currentList[currentIndex];
-
-            // グローバルStoreを最新データに置き換え
-            workspacesStore.set(latestWorkspaces);
-
-            // 他ウィンドウでの追加/削除でインデックスがズレても、今開いているワークスペースを見失わないよう補正
-            if (currentWs) {
-                const newIndex = latestWorkspaces.findIndex((w) => w.id === currentWs.id);
-                if (newIndex !== -1) {
-                    currentWorkspaceIndex.set(newIndex);
-                }
-            }
+            await syncWorkspacesFromLatest(latestWorkspaces);
         } catch (e) {
             console.error('Failed to sync workspaces from event:', e);
         }

@@ -28,9 +28,9 @@
 ## 3. 起動時の初期ワークスペース決定ロジックと優先順位
 `src/lib/workspace/workspaceInit.ts` の純粋関数 `resolveInitialWorkspaceIndex` にて、以下の優先順位で初期インデックスを決定する。
 
-1. **URL パラメータ `?ws=<index>`（最優先）**
-   - サイドバーのワークスペース切り替えから別ウィンドウ（`/?ws=${selectedIndex}`）を開く際の指定を最優先する。
-   - **ガード条件**: 非負整数文字列（`/^\d+$/`）かつ `0 <= index < workspaces.length` の場合のみ採用。不正値・範囲外の場合は無視して次のルールへフォールバックする。
+1. **URL パラメータ `?wsId=<id>`（最優先）**
+   - サイドバーのワークスペース切り替えから別ウィンドウ（`/?wsId=${encodeURIComponent(selectedWs.id)}`）を開く際の指定を最優先する。
+   - **ガード条件**: 空文字でなく、`workspaces` 内に一致する `category === 'Active'` のワークスペースが存在する場合のみ採用。見つからない場合は無視して次のルールへフォールバックする。
 2. **起動設定による `Workspace.id` 解決（`category === 'Active'` のみ対象）**
    - `startupMode === 'fixed'`: `STARTUP_WORKSPACE_ID` に一致する `Active` なワークスペース。
    - `startupMode === 'last'`: `LAST_WORKSPACE_ID` に一致する `Active` なワークスペース。
@@ -47,11 +47,11 @@
 以下の **4つのタイミング** で `LAST_WORKSPACE_ID` を更新する（対象は `category === 'Active'` なワークスペースのみ）。
 
 1. **起動時セッション初期化（`workspaceInit.ts`）**
-   - `?ws=` 指定の別ウィンドウ起動も含め、セッション開始で確定したワークスペースを記録する。
+   - `?wsId=` 指定の別ウィンドウ起動も含め、セッション開始で確定したワークスペースを記録する。
 2. **別ウィンドウでのワークスペース切り替え時（`SidebarFooter.svelte`）**
    - `changeWorkspace()` で別ウィンドウを生成するタイミングで、新ウィンドウの初期化完了を待たずに記録する。
-3. **新規ワークスペース作成時（`WorkspaceManager.svelte`）**
-   - `createNewWorkspace()` は別ウィンドウを開かず同一ウィンドウのインデックスを書き換えるため、作成・切替時に即記録する。
+3. **新規ワークスペース作成時（`workspaceManager.ts` / `WorkspaceManager.svelte`）**
+   - `createWorkspace()` は別ウィンドウを開かず同一ウィンドウのインデックスを書き換えるため、作成・切替時に即記録する。
 4. **ウィンドウがフォーカスを得たとき（`+page.svelte`）**
    - `<svelte:window on:focus={...} />`（初期化完了後 `isInitialized === true` のみ有効）で記録する。
    - **理由**: 複数ウィンドウを並べて作業し、最後にアクティブにしていたワークスペースのウィンドウでアプリを終了した際、次回起動時にそのワークスペースが開くようにするため。
@@ -59,7 +59,7 @@
 ---
 
 ## 5. ワークスペース削除時の整合性処理
-`WorkspaceManager.svelte` の `deleteEditingList()` でワークスペースを削除した際、`startupSettings.ts` の `handleWorkspaceDeletedFromStartupSettings()` により以下を行う。
+`workspaceManager.ts` の `deleteWorkspace()`（`WorkspaceManager.svelte` の `deleteEditingList()` から呼び出し）でワークスペースを削除した際、`startupSettings.ts` の `handleWorkspaceDeletedFromStartupSettings()` により以下を行う。
 
 - **固定対象（`STARTUP_WORKSPACE_ID`）が削除された場合**:
   - `STARTUP_WORKSPACE_ID` をクリアし、`STARTUP_MODE` を `'last'` へ戻す。

@@ -1,11 +1,10 @@
 <!-- --- START OF src/components/Modals/WorkspaceManager.svelte --- -->
 <script lang="ts">
-  import { createEventDispatcher, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
-  import { openTabs, activeTabId, workspacesStore, currentWorkspaceIndex } from '../../lib/stores';
+  import { workspacesStore, currentWorkspaceIndex } from '../../lib/stores';
   import type { LinkItem } from '../../lib/tauri/generated';
-  import { createDefaultWorkspace, requestSaveWorkspaces } from '../../lib/workspace/workspaceManager';
-  import { setLastWorkspaceId, handleWorkspaceDeletedFromStartupSettings } from '../../lib/settings/startupSettings';
+  import { createWorkspace, deleteWorkspace, requestSaveWorkspaces } from '../../lib/workspace/workspaceManager';
 
   export let editingListIndex: number;
   
@@ -15,58 +14,30 @@
   // --- リスト作成・管理関連 ---
   let newListName = '';
 
+  $: activeWorkspacesCount = $workspacesStore.filter((w) => w.category === 'Active').length;
+  $: editingWorkspace = $workspacesStore[editingListIndex];
+  $: canDeleteEditingList =
+    Boolean(editingWorkspace) &&
+    (editingWorkspace.category !== 'Active' || activeWorkspacesCount > 1);
+
   async function createNewWorkspace() {
-    if (!newListName) return;
+    const created = await createWorkspace(newListName);
+    if (!created) return;
 
-    const newWorkspace = createDefaultWorkspace({
-      id: Date.now().toString(),
-      name: newListName,
-      category: 'Active',
-    });
-
-    workspacesStore.update(ws => [
-      ...ws, 
-      newWorkspace
-    ]);
-
-    openTabs.set([]);
-    activeTabId.set(null);
-
-    $currentWorkspaceIndex = $workspacesStore.length - 1;
-    setLastWorkspaceId(newWorkspace.id);
-    isCreateModalOpen = false; 
+    isCreateModalOpen = false;
     newListName = '';
-    await requestSaveWorkspaces(true);
   }
 
-
   async function deleteEditingList() {
+    if (!canDeleteEditingList) return;
+
     const isYes = await tauriConfirm("本当に削除しますか？", { title: "確認", kind: "warning" });
-    if (isYes) {
-      const deletedWs = $workspacesStore[editingListIndex];
+    if (!isYes) return;
 
-      workspacesStore.update(ws => {
-        const newWs = [...ws];
-        newWs.splice(editingListIndex, 1);
-        return newWs;
-      });
-
-      if ($currentWorkspaceIndex >= $workspacesStore.length) {
-        $currentWorkspaceIndex = Math.max(0, $workspacesStore.length - 1);
-      }
-
-      if (deletedWs) {
-        const currentWs = $workspacesStore[$currentWorkspaceIndex];
-        const fallbackActiveWs =
-          currentWs && currentWs.category === 'Active'
-            ? currentWs
-            : $workspacesStore.find((w) => w.category === 'Active');
-        handleWorkspaceDeletedFromStartupSettings(deletedWs.id, fallbackActiveWs?.id ?? null);
-      }
-
+    const deleted = await deleteWorkspace(editingListIndex);
+    if (deleted) {
+      editingListIndex = $currentWorkspaceIndex;
       isManageModalOpen = false;
-      
-      await requestSaveWorkspaces(true);
     }
   }
 
@@ -146,7 +117,12 @@
           <optgroup label="ワークスペース">{#each $workspacesStore.map((w, i) => ({...w, i})).filter(w => w.category === 'Active') as ws}<option value={ws.i}>{ws.name}</option>{/each}</optgroup>
           
         </select>
-        <button on:click={deleteEditingList} class="px-3 py-2 bg-red-900/50 hover:bg-red-900/80 text-red-100 rounded text-sm transition font-bold">削除</button>
+        <button
+          on:click={deleteEditingList}
+          disabled={!canDeleteEditingList}
+          title={!canDeleteEditingList ? '最後のワークスペースは削除できません' : '削除'}
+          class="px-3 py-2 bg-red-900/50 hover:bg-red-900/80 text-red-100 rounded text-sm transition font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+        >削除</button>
       </div>
 
      {#if $workspacesStore[editingListIndex]}

@@ -1,11 +1,13 @@
 // 責務: アプリ起動時におけるワークスペースの読み込み、タブ復元、初期バックグラウンド同期
 import { invoke } from '@tauri-apps/api/core';
-import type { SavedTab, Workspace } from '../tauri/generated';
-import { workspacesStore, currentWorkspaceIndex, openTabs, activeTabId, searchState, type TabData } from '../stores';
-import { isSpecialPath, isDashboardPath, getWorkspaceIdFromDashboardPath } from '../utils/pathUtils';
+import type { Workspace } from '../tauri/generated';
+import { workspacesStore, currentWorkspaceIndex } from '../stores';
 import { refreshTree } from './treeUtils';
 import { createDefaultWorkspace } from './workspaceManager';
+import { applyWorkspaceSession, restoreTabs } from './workspaceSession';
 import { getStartupSettings, setLastWorkspaceId, type StartupMode } from '../settings/startupSettings';
+
+export { restoreTabs };
 
 export interface ResolveInitialWorkspaceOptions {
   searchQuery: string;
@@ -15,7 +17,7 @@ export interface ResolveInitialWorkspaceOptions {
 }
 
 /**
- * URLパラメータ(?ws=)と起動設定、ワークスペース一覧から初期表示するインデックスを決定する純粋関数
+ * URLパラメータ(?wsId=)と起動設定、ワークスペース一覧から初期表示するインデックスを決定する純粋関数
  */
 export function resolveInitialWorkspaceIndex(
   workspaces: Workspace[],
@@ -23,13 +25,15 @@ export function resolveInitialWorkspaceIndex(
 ): number {
   if (workspaces.length === 0) return 0;
 
-  // 1. URLパラメータ(?ws=<index>)が有効な非負整数かつ範囲内であれば最優先
+  // 1. URLパラメータ(?wsId=<id>)が有効な Active ワークスペースIDであれば最優先
   const params = new URLSearchParams(options.searchQuery);
-  const wsParam = params.get('ws');
-  if (wsParam !== null && /^\d+$/.test(wsParam.trim())) {
-    const parsed = parseInt(wsParam.trim(), 10);
-    if (parsed >= 0 && parsed < workspaces.length) {
-      return parsed;
+  const wsIdParam = params.get('wsId')?.trim();
+  if (wsIdParam) {
+    const idIndex = workspaces.findIndex(
+      (w) => w.id === wsIdParam && w.category === 'Active'
+    );
+    if (idIndex !== -1) {
+      return idIndex;
     }
   }
 
@@ -52,51 +56,6 @@ export function resolveInitialWorkspaceIndex(
 }
 
 /**
- * 保存されていたタブ情報を元に、各ファイル/ダッシュボードの内容を読み込んでTabData配列を復元します。
- */
-export async function restoreTabs(savedTabs: SavedTab[]): Promise<TabData[]> {
-  const restored: TabData[] = [];
-
-  for (const tab of savedTabs) {
-    let content = "";
-    let isDashboard = false;
-    let workspaceId = "";
-
-    if (tab.path) {
-      if (isDashboardPath(tab.path)) {
-        isDashboard = true;
-        workspaceId = getWorkspaceIdFromDashboardPath(tab.path) || '';
-        try {
-          content = await invoke('load_dashboard', { workspaceId });
-        } catch (e) {
-          console.error("Failed to restore dashboard content:", e);
-        }
-      } else if (!isSpecialPath(tab.path)) {
-        try {
-          content = await invoke('read_file_content', { path: tab.path });
-        } catch (e) {
-          console.error(`Failed to read file content: ${tab.path}`, e);
-        }
-      }
-    }
-
-    restored.push({
-      id: tab.id,
-      path: tab.path || '',
-      title: tab.title,
-      content,
-      isEditing: tab.isEditing ?? false,
-      isDirty: false,
-      lastModified: 0,
-      isDashboard,
-      workspaceId
-    });
-  }
-
-  return restored;
-}
-
-/**
  * 起動時のワークスペース読み込み、タブの即時復元、バックグラウンドでのツリー更新を行います。
  */
 export async function initializeWorkspaceSession(searchQuery: string): Promise<void> {
@@ -113,7 +72,7 @@ export async function initializeWorkspaceSession(searchQuery: string): Promise<v
     ];
   }
 
-  // URLパラメータ(?ws=0など)または起動設定から初期インデックスを決定
+  // URLパラメータ(?wsId=...)または起動設定から初期インデックスを決定
   const startupSettings = getStartupSettings();
   const startWsIndex = resolveInitialWorkspaceIndex(loadedWorkspaces, {
     searchQuery,
@@ -133,17 +92,7 @@ export async function initializeWorkspaceSession(searchQuery: string): Promise<v
       setLastWorkspaceId(ws.id);
     }
 
-    searchState.update(s => ({
-      ...s,
-      sortKey: ws.search_sort_by || 'updated',
-      sortOrder: ws.search_sort_order || 'desc'
-    }));
-
-    if (ws.saved_tabs && ws.saved_tabs.length > 0) {
-      const restoredTabs = await restoreTabs(ws.saved_tabs);
-      openTabs.set(restoredTabs);
-      activeTabId.set(ws.active_tab_id || (restoredTabs[0] ? restoredTabs[0].id : null));
-    }
+    await applyWorkspaceSession(ws);
   }
 
   // バックグラウンドでツリーを最新化

@@ -118,7 +118,9 @@ A03_Obcowa/
 │   │       ├── workspaceContext.ts
 │   │       ├── workspaceInit.test.ts
 │   │       ├── workspaceInit.ts
-│   │       └── workspaceManager.ts
+│   │       ├── workspaceManager.test.ts
+│   │       ├── workspaceManager.ts
+│   │       └── workspaceSession.ts
 │   ├── routes
 │   │   ├── +layout.svelte
 │   │   ├── +layout.ts
@@ -296,7 +298,6 @@ A03_Obcowa/
   └── import ../../lib/stores
   └── import ../../lib/tauri/generated
   └── import ../../lib/workspace/workspaceManager
-  └── import ../../lib/settings/startupSettings
 
 📄 `src/components/RightSidebar/OutlinePanel.svelte`
   └── import svelte
@@ -544,10 +545,19 @@ A03_Obcowa/
   └── import @tauri-apps/api/core
   └── import ../tauri/generated
   └── import ../stores
-  └── import ../utils/pathUtils
   └── import ./treeUtils
   └── import ./workspaceManager
+  └── import ./workspaceSession
   └── import ../settings/startupSettings
+
+📄 `src/lib/workspace/workspaceManager.test.ts`
+  └── import vitest
+  └── import @tauri-apps/api/core
+  └── import @tauri-apps/api/event
+  └── import svelte/store
+  └── import ../stores
+  └── import ../tauri/events
+  └── import ../tauri/generated
 
 📄 `src/lib/workspace/workspaceManager.ts`
   └── import svelte/store
@@ -556,7 +566,16 @@ A03_Obcowa/
   └── import ../tauri/generated
   └── import ../tauri/events
   └── import ../stores
+  └── import ../settings/startupSettings
   └── import ./workspaceContext
+  └── import ./workspaceSession
+
+📄 `src/lib/workspace/workspaceSession.ts`
+  └── import @tauri-apps/api/core
+  └── import svelte/store
+  └── import ../tauri/generated
+  └── import ../stores
+  └── import ../utils/pathUtils
 
 📄 `src/routes/+page.svelte`
   └── import svelte
@@ -930,10 +949,16 @@ A03_Obcowa/
 - `src/lib/workspace/workspaceInit.test.ts` : 責務: workspaceInit.ts（初期ワークスペース決定ロジックおよびセッション初期化）の単体テスト
 - `src/lib/workspace/workspaceInit.ts` : 責務: アプリ起動時におけるワークスペースの読み込み、タブ復元、初期バックグラウンド同期
   - `export interface ResolveInitialWorkspaceOptions`
-  - `export async function restoreTabs(savedTabs: SavedTab[])`
   - `export async function initializeWorkspaceSession(searchQuery: string)`
-- `src/lib/workspace/workspaceManager.ts` : 責務: ワークスペースデータの永続化（他ウィンドウとの競合マージと保存の直列化）
+- `src/lib/workspace/workspaceManager.test.ts` : 責務: workspaceManager.ts（ワークスペース生成・削除・ウィンドウ間同期ロジック）の単体テスト
+- `src/lib/workspace/workspaceManager.ts` : 責務: ワークスペースデータの生成・削除・永続化（他ウィンドウとの競合マージと保存の直列化・同期）
   - `export function requestSaveWorkspaces(forceOverwrite = false)`
+  - `export interface WorkspaceCreationResult`
+  - `export function resolveFallbackWorkspaceIndex(workspaces: Workspace[])`
+  - `export type WorkspaceDeletionResult`
+  - `export async function createWorkspace(name: string)`
+  - `export async function deleteWorkspace(targetIndex: number)`
+  - `export async function syncWorkspacesFromLatest(latestWorkspaces: Workspace[])`
   - `export async function initWorkspaceSyncListener()`
   - `export function getNodePath(node: NodeLike)`
   - `export async function removeNodeFromWorkspace(targetNode: TreeVirtualNode, ownerId: string)`
@@ -944,6 +969,9 @@ A03_Obcowa/
   - `export function getWorkspaceGlobalSort()`
   - `export function setWorkspaceNodeSort(node: TreeVirtualNode, by: string, order: string)`
   - `export function setWorkspaceNodeCategory(targetNode: TreeVirtualNode, newCategory: string)`
+- `src/lib/workspace/workspaceSession.ts` : 責務: ワークスペースのタブ復元およびセッション状態（タブ・検索ソート）のストア反映
+  - `export async function restoreTabs(savedTabs: SavedTab[])`
+  - `export async function applyWorkspaceSession(ws: Workspace | undefined)`
 
 ### src/routes/
 - `src/routes/+layout.svelte` : （説明未記載）

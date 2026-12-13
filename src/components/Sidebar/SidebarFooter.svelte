@@ -19,23 +19,26 @@
   let focusedIndex = 0; 
 
   // 選択可能なワークスペース一覧を計算しておく
-  $: activeWorkspaces = $workspacesStore.map((w, i) => ({...w, originalIndex: i})).filter(w => w.category === 'Active');
+  $: activeWorkspaces = $workspacesStore.filter((w) => w.category === 'Active');
 
-  // 引数を直接の Index 番号に変更
-  function changeWorkspace(selectedIndex: number) {
+  // IDベースで別ウィンドウを開く
+  function changeWorkspace(selectedWorkspaceId: string) {
     isWorkspaceMenuOpen = false;
-    if (selectedIndex === $currentWorkspaceIndex) return;
+    const currentWs = $workspacesStore[$currentWorkspaceIndex];
+    if (currentWs?.id === selectedWorkspaceId) return;
 
-    const selectedWs = $workspacesStore[selectedIndex];
-    if (selectedWs && selectedWs.category === 'Active') {
-      setLastWorkspaceId(selectedWs.id);
-    }
+    const selectedWs = $workspacesStore.find(
+      (w) => w.id === selectedWorkspaceId && w.category === 'Active'
+    );
+    if (!selectedWs) return;
+
+    setLastWorkspaceId(selectedWs.id);
 
     // 別のワークスペースを「新しいウィンドウ」として開く
     const label = `ws-${Date.now()}`;
     const webview = new WebviewWindow(label, {
-      url: `/?ws=${selectedIndex}`,
-      title: $workspacesStore[selectedIndex]?.name || 'Workspace',
+      url: `/?wsId=${encodeURIComponent(selectedWs.id)}`,
+      title: selectedWs.name || 'Workspace',
       width: 1000,
       height: 800
     });
@@ -54,7 +57,8 @@
         e.preventDefault();
         isWorkspaceMenuOpen = true;
         // 開いた瞬間、現在のワークスペースにフォーカスを合わせる
-        focusedIndex = activeWorkspaces.findIndex(ws => ws.originalIndex === $currentWorkspaceIndex);
+        const currentId = $workspacesStore[$currentWorkspaceIndex]?.id;
+        focusedIndex = activeWorkspaces.findIndex((ws) => ws.id === currentId);
         if (focusedIndex === -1) focusedIndex = 0;
       }
       return;
@@ -69,7 +73,9 @@
       focusedIndex = (focusedIndex - 1 + activeWorkspaces.length) % activeWorkspaces.length;
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      changeWorkspace(activeWorkspaces[focusedIndex].originalIndex);
+      if (activeWorkspaces[focusedIndex]) {
+        changeWorkspace(activeWorkspaces[focusedIndex].id);
+      }
     } else if (e.key === 'Escape') {
       e.preventDefault();
       isWorkspaceMenuOpen = false;
@@ -90,7 +96,11 @@
     <button 
       class="w-32 text-xs rounded py-1 px-2 text-left outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-color)] focus-visible:-outline-offset-2 flex justify-between items-center transition-colors" 
       style="background-color: var(--bg-color); color: var(--text-color);" 
-      on:click|stopPropagation={() => { isWorkspaceMenuOpen = !isWorkspaceMenuOpen; focusedIndex = activeWorkspaces.findIndex(ws => ws.originalIndex === $currentWorkspaceIndex); }}
+      on:click|stopPropagation={() => {
+        isWorkspaceMenuOpen = !isWorkspaceMenuOpen;
+        const currentId = $workspacesStore[$currentWorkspaceIndex]?.id;
+        focusedIndex = activeWorkspaces.findIndex((ws) => ws.id === currentId);
+      }}
       on:keydown={handleSelectKeydown}
     >
       <span class="truncate">{$workspacesStore[$currentWorkspaceIndex]?.name || 'Workspace'}</span>
@@ -103,11 +113,11 @@
         class="absolute bottom-full left-0 mb-1 border rounded shadow-xl z-50 py-1 w-44 text-sm max-h-48 overflow-y-auto" 
         style="background-color: var(--menu-bg); color: var(--text-color); border-color: color-mix(in srgb, var(--text-color) 20%, transparent);"
       >
-        {#each activeWorkspaces as ws, i}
+        {#each activeWorkspaces as ws, i (ws.id)}
           <button 
             class="menu-item" 
             style={focusedIndex === i ? 'background-color: var(--active-highlight-bg);' : ''}
-            on:click|stopPropagation={() => changeWorkspace(ws.originalIndex)}
+            on:click|stopPropagation={() => changeWorkspace(ws.id)}
             on:mouseenter={() => focusedIndex = i}
           >
             {ws.name}

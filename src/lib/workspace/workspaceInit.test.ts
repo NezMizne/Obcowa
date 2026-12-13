@@ -28,10 +28,10 @@ describe('workspaceInit.ts のテスト', () => {
   });
 
   describe('resolveInitialWorkspaceIndex', () => {
-    it('URLパラメータ ?ws= が有効なインデックスなら起動設定より最優先されること', () => {
+    it('URLパラメータ ?wsId= が有効な Active ワークスペースIDなら起動設定より最優先されること', () => {
       const workspaces = makeWorkspaces();
       const index = resolveInitialWorkspaceIndex(workspaces, {
-        searchQuery: '?ws=3',
+        searchQuery: '?wsId=ws-3',
         startupMode: 'fixed',
         fixedWorkspaceId: 'ws-1',
         lastWorkspaceId: 'ws-2',
@@ -39,12 +39,12 @@ describe('workspaceInit.ts のテスト', () => {
       expect(index).toBe(3);
     });
 
-    it('URLパラメータ ?ws= が範囲外・負数・非数値の場合は無視して起動設定にフォールバックすること', () => {
+    it('URLパラメータ ?wsId= が空・存在しないID・Active以外のIDの場合は無視して起動設定にフォールバックすること', () => {
       const workspaces = makeWorkspaces();
 
       expect(
         resolveInitialWorkspaceIndex(workspaces, {
-          searchQuery: '?ws=99',
+          searchQuery: '?wsId=',
           startupMode: 'fixed',
           fixedWorkspaceId: 'ws-2',
           lastWorkspaceId: 'ws-3',
@@ -53,7 +53,7 @@ describe('workspaceInit.ts のテスト', () => {
 
       expect(
         resolveInitialWorkspaceIndex(workspaces, {
-          searchQuery: '?ws=-1',
+          searchQuery: '?wsId=ws-missing',
           startupMode: 'last',
           fixedWorkspaceId: 'ws-2',
           lastWorkspaceId: 'ws-3',
@@ -62,12 +62,24 @@ describe('workspaceInit.ts のテスト', () => {
 
       expect(
         resolveInitialWorkspaceIndex(workspaces, {
-          searchQuery: '?ws=1abc',
+          searchQuery: '?wsId=lib-1',
           startupMode: 'last',
           fixedWorkspaceId: null,
           lastWorkspaceId: 'ws-2',
         })
       ).toBe(2);
+    });
+
+    it('廃止された ?ws= パラメータが渡されても無視され、起動設定に従うこと', () => {
+      const workspaces = makeWorkspaces();
+      expect(
+        resolveInitialWorkspaceIndex(workspaces, {
+          searchQuery: '?ws=3',
+          startupMode: 'fixed',
+          fixedWorkspaceId: 'ws-1',
+          lastWorkspaceId: 'ws-2',
+        })
+      ).toBe(1);
     });
 
     it('startupMode が "fixed" で一致する Active ワークスペースがあればそのインデックスを返すこと', () => {
@@ -153,7 +165,7 @@ describe('workspaceInit.ts のテスト', () => {
 
     it('ワークスペース配列が空の場合は 0 を返すこと', () => {
       const index = resolveInitialWorkspaceIndex([], {
-        searchQuery: '?ws=0',
+        searchQuery: '?wsId=ws-1',
         startupMode: 'last',
         fixedWorkspaceId: null,
         lastWorkspaceId: null,
@@ -179,7 +191,7 @@ describe('workspaceInit.ts のテスト', () => {
       expect(getLastWorkspaceId()).toBe('ws-2');
     });
 
-    it('?ws= パラメータ付きで起動した場合、起動設定より優先され LAST_WORKSPACE_ID も更新されること', async () => {
+    it('?wsId= パラメータ付きで起動した場合、起動設定より優先され LAST_WORKSPACE_ID も更新されること', async () => {
       const workspaces = makeWorkspaces();
       vi.mocked(invoke).mockImplementation(async (cmd) => {
         if (cmd === 'load_workspaces') return workspaces;
@@ -189,7 +201,7 @@ describe('workspaceInit.ts のテスト', () => {
       setStartupMode('fixed');
       setStartupWorkspaceId('ws-1');
 
-      await initializeWorkspaceSession('?ws=3');
+      await initializeWorkspaceSession('?wsId=ws-3');
 
       expect(get(currentWorkspaceIndex)).toBe(3);
       expect(getLastWorkspaceId()).toBe('ws-3');
