@@ -2,7 +2,6 @@
 
 <script lang="ts">
   import { onMount, onDestroy, tick } from 'svelte';
-  import { invoke } from '@tauri-apps/api/core';
   import { open as openDialog, confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import { getCurrentWindow } from '@tauri-apps/api/window'; 
@@ -26,7 +25,7 @@
   import { isSpecialPath, isDashboardPath, getWorkspaceIdFromDashboardPath } from '../lib/utils/pathUtils';
   import { requestSaveWorkspaces, initWorkspaceSyncListener, removeNodeFromWorkspace, pinNodeToWorkspace, unpinNodeFromWorkspace, isNodePinned, getWorkspaceClickBehavior, getWorkspaceGlobalSort, setWorkspaceNodeSort, getNodePath } from '../lib/workspace/workspaceManager';
   import { setWorkspaceActions, type TreeVirtualNode } from '../lib/workspace/workspaceContext';
-  import type { LinkItem, VirtualNode } from '../lib/tauri/generated';
+  import { invokeCommand, type LinkItem, type VirtualNode } from '../lib/tauri/generated';
   import { initializeWorkspaceSession } from '../lib/workspace/workspaceInit';
 
   let sidebarWidth = 260;
@@ -134,15 +133,17 @@
 
      // ワークスペース読み込み、タブ復元、ツリー同期を実行
       await initializeWorkspaceSession(window.location.search);
-
-      // この時点で画面をユーザーに見せる
-      isInitialized = true; 
-
-      // 初期化が終わったこのタイミングでメイン画面をパッと表示する
-      await invoke('show_main_window');
-      
     } catch (e) {
       console.error("Initialization failed:", e);
+    } finally {
+      // 初期化の成否に関わらず、UI有効化とウィンドウ表示を確実に実行する
+      isInitialized = true;
+      // 初期化の成否に関わらず、ウィンドウが非表示のままにならないよう確実に表示する
+      try {
+        await invokeCommand('show_main_window');
+      } catch (showError) {
+        console.error("Failed to show main window:", showError);
+      }
     }
   });
 

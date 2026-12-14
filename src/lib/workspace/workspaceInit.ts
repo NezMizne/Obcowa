@@ -1,6 +1,5 @@
 // 責務: アプリ起動時におけるワークスペースの読み込み、タブ復元、初期バックグラウンド同期
-import { invoke } from '@tauri-apps/api/core';
-import type { Workspace } from '../tauri/generated';
+import { invokeCommand, type VirtualNode, type Workspace } from '../tauri/generated';
 import { workspacesStore, currentWorkspaceIndex } from '../stores';
 import { refreshTree } from './treeUtils';
 import { createDefaultWorkspace } from './workspaceManager';
@@ -59,7 +58,7 @@ export function resolveInitialWorkspaceIndex(
  * 起動時のワークスペース読み込み、タブの即時復元、バックグラウンドでのツリー更新を行います。
  */
 export async function initializeWorkspaceSession(searchQuery: string): Promise<void> {
-  let loadedWorkspaces = await invoke<Workspace[]>('load_workspaces');
+  let loadedWorkspaces = await invokeCommand('load_workspaces');
 
   // 初期ワークスペースのフォールバック
   if (loadedWorkspaces.length === 0) {
@@ -98,11 +97,21 @@ export async function initializeWorkspaceSession(searchQuery: string): Promise<v
   // バックグラウンドでツリーを最新化
   (async () => {
     try {
-      const updatedList = [...loadedWorkspaces];
-      for (let i = 0; i < updatedList.length; i++) {
-        updatedList[i].nodes = await refreshTree(updatedList[i].nodes, updatedList[i].nodes);
+      const refreshedNodesById = new Map<string, VirtualNode[]>();
+      for (const targetWs of loadedWorkspaces) {
+        const clonedNodes = structuredClone(targetWs.nodes ?? []);
+        const refreshedNodes = await refreshTree(clonedNodes, clonedNodes);
+        refreshedNodesById.set(targetWs.id, refreshedNodes);
       }
-      workspacesStore.set(updatedList);
+
+      workspacesStore.update((currentWorkspaces) =>
+        currentWorkspaces.map((currentWs) => {
+          const refreshedNodes = refreshedNodesById.get(currentWs.id);
+          return refreshedNodes !== undefined
+            ? { ...currentWs, nodes: refreshedNodes }
+            : currentWs;
+        })
+      );
     } catch (e) {
       console.error("Failed to background refresh tree:", e);
     }

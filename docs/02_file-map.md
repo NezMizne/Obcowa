@@ -106,6 +106,7 @@ A03_Obcowa/
 │   │   │   ├── events.ts
 │   │   │   └── generated.ts
 │   │   ├── utils
+│   │   │   ├── pathUtils.test.ts
 │   │   │   ├── pathUtils.ts
 │   │   │   ├── queryParser.ts
 │   │   │   ├── searchUtils.ts
@@ -120,6 +121,7 @@ A03_Obcowa/
 │   │       ├── workspaceInit.ts
 │   │       ├── workspaceManager.test.ts
 │   │       ├── workspaceManager.ts
+│   │       ├── workspaceSession.test.ts
 │   │       └── workspaceSession.ts
 │   ├── routes
 │   │   ├── +layout.svelte
@@ -489,9 +491,9 @@ A03_Obcowa/
 
 📄 `src/lib/stores.ts`
   └── import svelte/store
-  └── import @tauri-apps/api/core
   └── import ./tauri/generated
   └── import ./workspace/workspaceManager
+  └── import ./utils/pathUtils
 
 📄 `src/lib/task/taskService.test.ts`
   └── import vitest
@@ -508,6 +510,9 @@ A03_Obcowa/
 
 📄 `src/lib/tauri/generated.ts`
   └── import @tauri-apps/api/core
+
+📄 `src/lib/utils/pathUtils.test.ts`
+  └── import vitest
 
 📄 `src/lib/utils/queryParser.ts`
   └── import moo
@@ -542,7 +547,6 @@ A03_Obcowa/
   └── import ../tauri/generated
 
 📄 `src/lib/workspace/workspaceInit.ts`
-  └── import @tauri-apps/api/core
   └── import ../tauri/generated
   └── import ../stores
   └── import ./treeUtils
@@ -570,16 +574,20 @@ A03_Obcowa/
   └── import ./workspaceContext
   └── import ./workspaceSession
 
-📄 `src/lib/workspace/workspaceSession.ts`
+📄 `src/lib/workspace/workspaceSession.test.ts`
+  └── import vitest
   └── import @tauri-apps/api/core
   └── import svelte/store
+  └── import ./workspaceSession
+  └── import ./workspaceManager
+
+📄 `src/lib/workspace/workspaceSession.ts`
+  └── import svelte/store
   └── import ../tauri/generated
-  └── import ../stores
   └── import ../utils/pathUtils
 
 📄 `src/routes/+page.svelte`
   └── import svelte
-  └── import @tauri-apps/api/core
   └── import @tauri-apps/plugin-dialog
   └── import @tauri-apps/plugin-opener
   └── import @tauri-apps/api/window
@@ -860,6 +868,10 @@ A03_Obcowa/
 ### src/lib/
 - `src/lib/stores.ts` : Svelte Store（タブの状態、ワークスペース一覧などをグローバル管理）
   - `export interface TabData`
+  - `export interface CreateFileTabDataParams`
+  - `export function createFileTabData(params: CreateFileTabDataParams)`
+  - `export interface CreateDashboardTabDataParams`
+  - `export function createDashboardTabData(params: CreateDashboardTabDataParams)`
   - `export const workspacesStore`
   - `export const openTabs`
   - `export const activeTabId`
@@ -909,10 +921,15 @@ A03_Obcowa/
   - `export type TauriCommandName`
 
 ### src/lib/utils/
-- `src/lib/utils/pathUtils.ts` : アプリ内の特殊なパス（仮想タブ）の判定を共通化する
+- `src/lib/utils/pathUtils.test.ts` : 責務: pathUtils.ts（仮想タブ判定・ダッシュボードID/パス組み立て・パス正規化ヘルパー）の単体テスト
+- `src/lib/utils/pathUtils.ts` : アプリ内の特殊なパス（仮想タブ）の判定およびパス正規化ヘルパーを共通化する
   - `export function isSpecialPath(path: string | undefined | null)`
   - `export function isDashboardPath(path: string | undefined | null)`
   - `export function getWorkspaceIdFromDashboardPath(path: string | undefined | null)`
+  - `export function buildDashboardPath(workspaceId: string)`
+  - `export function buildDashboardTabId(workspaceId: string)`
+  - `export function normalizePath(path: string | undefined | null)`
+  - `export function isSamePath(a: string | undefined | null, b: string | undefined | null)`
 - `src/lib/utils/queryParser.ts` : mooを用いてDataview風構文を安全にパースする
   - `export function parseDataviewQuery(rawQuery: string)`
 - `src/lib/utils/searchUtils.ts` : 検索結果配列を副作用なく並び替える純粋関数
@@ -969,6 +986,7 @@ A03_Obcowa/
   - `export function getWorkspaceGlobalSort()`
   - `export function setWorkspaceNodeSort(node: TreeVirtualNode, by: string, order: string)`
   - `export function setWorkspaceNodeCategory(targetNode: TreeVirtualNode, newCategory: string)`
+- `src/lib/workspace/workspaceSession.test.ts` : 責務: workspaceSession.ts（タブ復元・activeTabId解決・タブ生成ヘルパー・セッション反映）の単体テスト
 - `src/lib/workspace/workspaceSession.ts` : 責務: ワークスペースのタブ復元およびセッション状態（タブ・検索ソート）のストア反映
   - `export async function restoreTabs(savedTabs: SavedTab[])`
   - `export async function applyWorkspaceSession(ws: Workspace | undefined)`

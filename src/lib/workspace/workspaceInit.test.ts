@@ -6,7 +6,7 @@ import { resolveInitialWorkspaceIndex, initializeWorkspaceSession } from './work
 import { createDefaultWorkspace } from './workspaceManager';
 import { setStartupMode, setStartupWorkspaceId, getLastWorkspaceId } from '../settings/startupSettings';
 import { workspacesStore, currentWorkspaceIndex, openTabs, activeTabId } from '../stores';
-import type { Workspace } from '../tauri/generated';
+import type { VirtualNode, Workspace } from '../tauri/generated';
 
 function makeWorkspaces(): Workspace[] {
   return [
@@ -205,6 +205,81 @@ describe('workspaceInit.ts のテスト', () => {
 
       expect(get(currentWorkspaceIndex)).toBe(3);
       expect(getLastWorkspaceId()).toBe('ws-3');
+    });
+
+    it('バックグラウンドツリー更新完了前に他処理で更新された saved_tabs と active_tab_id が上書きされず保持されること', async () => {
+      let resolveReadDir!: (nodes: VirtualNode[]) => void;
+      const deferredReadDir = new Promise<VirtualNode[]>((resolve) => {
+        resolveReadDir = resolve;
+      });
+
+      const workspaces = makeWorkspaces();
+      workspaces[1] = createDefaultWorkspace({
+        id: 'ws-1',
+        name: '仕事',
+        category: 'Active',
+        nodes: [
+          {
+            type: 'Folder',
+            name: 'Notes',
+            original_path: '/notes',
+            children: [],
+          },
+        ],
+        saved_tabs: [
+          { id: 'old-tab', path: '/notes/old.md', title: 'old.md', isEditing: false },
+        ],
+        active_tab_id: 'old-tab',
+      });
+
+      vi.mocked(invoke).mockImplementation(async (cmd) => {
+        if (cmd === 'load_workspaces') return workspaces;
+        if (cmd === 'read_directory') return deferredReadDir;
+        if (cmd === 'read_file_content') return 'old body';
+        return undefined;
+      });
+
+      setStartupMode('fixed');
+      setStartupWorkspaceId('ws-1');
+
+      await initializeWorkspaceSession('');
+
+      // バックグラウンドの read_directory 完了前に、別処理で saved_tabs と active_tab_id が更新された状態を模擬
+      const updatedTabs = [
+        { id: 'user-tab', path: '/notes/user.md', title: 'user.md', isEditing: false },
+      ];
+      workspacesStore.update((wsList) =>
+        wsList.map((w) =>
+          w.id === 'ws-1'
+            ? { ...w, saved_tabs: updatedTabs, active_tab_id: 'user-tab' }
+            : w
+        )
+      );
+
+      // バックグラウンドツリー更新が完了
+      resolveReadDir([
+        {
+          type: 'File',
+          name: 'refreshed.md',
+          path: '/notes/refreshed.md',
+          created: 100,
+          modified: 200,
+        },
+      ]);
+
+      await vi.waitFor(() => {
+        const ws1 = get(workspacesStore).find((w) => w.id === 'ws-1');
+        const folder = ws1?.nodes[0];
+        expect(folder?.type).toBe('Folder');
+        if (folder?.type === 'Folder') {
+          expect(folder.children).toHaveLength(1);
+          expect(folder.children[0].name).toBe('refreshed.md');
+        }
+      });
+
+      const ws1After = get(workspacesStore).find((w) => w.id === 'ws-1');
+      expect(ws1After?.saved_tabs).toEqual(updatedTabs);
+      expect(ws1After?.active_tab_id).toBe('user-tab');
     });
   });
 });

@@ -1,9 +1,9 @@
 //Svelte Store（タブの状態、ワークスペース一覧などをグローバル管理）
 
 import { writable, get } from 'svelte/store';
-import { invoke } from '@tauri-apps/api/core';
-import type { Workspace, SavedTab, SearchResultItem } from './tauri/generated';
+import { invokeCommand, type Workspace, type SavedTab, type SearchResultItem } from './tauri/generated';
 import { requestSaveWorkspaces } from './workspace/workspaceManager';
+import { buildDashboardPath, buildDashboardTabId } from './utils/pathUtils';
 
 export interface TabData {
     id: string;      // タブごとのユニークなID
@@ -16,6 +16,63 @@ export interface TabData {
     isConflict?: boolean; // 競合発生中で保留しているかどうかのフラグ
     isDashboard?: boolean; // ダッシュボードかどうかの判定フラグ
     workspaceId?: string;  // 保存時にバックエンドへ送るためのID
+}
+
+export interface CreateFileTabDataParams {
+    id?: string;
+    path: string;
+    title: string;
+    content?: string;
+    isEditing?: boolean;
+    isDirty?: boolean;
+    lastModified?: number;
+}
+
+/**
+ * ファイルタブ（または特殊・無題タブ）用の TabData を組み立てる純粋関数
+ */
+export function createFileTabData(params: CreateFileTabDataParams): TabData {
+    return {
+        id: params.id ?? `tab-${Date.now()}${Math.random()}`,
+        path: params.path,
+        title: params.title,
+        content: params.content ?? '',
+        isEditing: params.isEditing ?? false,
+        isDirty: params.isDirty ?? false,
+        lastModified: params.lastModified ?? 0,
+        isConflict: false,
+        isDashboard: false,
+        workspaceId: undefined,
+    };
+}
+
+export interface CreateDashboardTabDataParams {
+    workspaceId: string;
+    workspaceName?: string;
+    title?: string;
+    id?: string;
+    path?: string;
+    content?: string;
+    isEditing?: boolean;
+    lastModified?: number;
+}
+
+/**
+ * ダッシュボードタブ用の TabData を組み立てる純粋関数
+ */
+export function createDashboardTabData(params: CreateDashboardTabDataParams): TabData {
+    return {
+        id: params.id ?? buildDashboardTabId(params.workspaceId),
+        path: params.path ?? buildDashboardPath(params.workspaceId),
+        title: params.title ?? (params.workspaceName ? `Dashboard: ${params.workspaceName}` : 'Dashboard'),
+        content: params.content ?? '',
+        isEditing: params.isEditing ?? false,
+        isDirty: false,
+        lastModified: params.lastModified ?? 0,
+        isConflict: false,
+        isDashboard: true,
+        workspaceId: params.workspaceId,
+    };
 }
 
 export const workspacesStore = writable<Workspace[]>([]);
@@ -132,17 +189,12 @@ export function openFileInCurrentTab(filePath: string, title: string, initialCon
     if (currentId && resetTabs.length > 0) {
         openTabs.set(resetTabs.map(tab => 
             tab.id === currentId 
-                ? {
-                    ...tab,
+                ? createFileTabData({
+                    id: tab.id,
                     path: filePath,
                     title,
                     content: initialContent,
-                    isDirty: false,
-                    lastModified: 0,
-                    isConflict: false,
-                    isDashboard: false,
-                    workspaceId: undefined
-                }
+                })
                 : tab
         ));
     } else {
@@ -153,20 +205,16 @@ export function openFileInCurrentTab(filePath: string, title: string, initialCon
 
 // 右クリック：新しいタブ（同じファイルでも気にせず新規作成）
 export function openFileInNewTab(filePath: string, title: string, initialContent: string) {
-    const newId = "tab-" + Date.now() + Math.random();
+    const newTab = createFileTabData({
+        path: filePath,
+        title,
+        content: initialContent,
+    });
     openTabs.update(tabs => {
         const resetTabs = tabs.map(t => ({ ...t, isEditing: false }));
-        return [...resetTabs, {
-            id: newId,
-            path: filePath,
-            title,
-            content: initialContent,
-            isEditing: false,
-            isDirty: false,
-            lastModified: 0
-        }];
+        return [...resetTabs, newTab];
     });
-    activeTabId.set(newId);
+    activeTabId.set(newTab.id);
     syncTabsToWorkspace();
 }
 
@@ -203,7 +251,7 @@ export function closeTab(idToClose: string) {
 }
 
 export async function openDashboardTab(workspaceId: string, workspaceName: string) {
-    const dashboardTabId = `dashboard-${workspaceId}`;
+    const dashboardTabId = buildDashboardTabId(workspaceId);
     const tabs = get(openTabs);
 
     // すでにダッシュボードが開いている場合は、そのタブをアクティブにするだけ（競合防止）
@@ -214,19 +262,14 @@ export async function openDashboardTab(workspaceId: string, workspaceName: strin
 
     try {
         // Tauriからダッシュボードの内容を読み込む
-        const content = await invoke<string>('load_dashboard', { workspaceId });
+        const content = await invokeCommand('load_dashboard', { workspaceId });
         
-        const newTab: TabData = {
-            id: dashboardTabId,
-            title: `Dashboard: ${workspaceName}`,
-            content: content,
-            isDirty: false, // isUnsaved ではなく isDirty
-            isEditing: false, 
-            path: `__DASHBOARD__${workspaceId}`, // filePath ではなく path。他と被らない名前
+        const newTab = createDashboardTabData({
+            workspaceId,
+            workspaceName,
+            content,
             lastModified: Date.now(),
-            isDashboard: true,
-            workspaceId: workspaceId
-        };
+        });
 
         openTabs.update(t => [...t, newTab]);
         activeTabId.set(newTab.id);
