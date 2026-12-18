@@ -2,7 +2,15 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { get } from 'svelte/store';
-import { resolveActiveTabId, restoreTabs, applyWorkspaceSession } from './workspaceSession';
+import {
+    resolveActiveTabId,
+    restoreTabs,
+    applyWorkspaceSession,
+    normalizeStartupFileMode,
+    extractFileNameFromPath,
+    isSameStartupFilePath,
+    resolveStartupFileTarget,
+} from './workspaceSession';
 import { createDefaultWorkspace } from './workspaceManager';
 import {
     workspacesStore,
@@ -261,6 +269,343 @@ describe('workspaceSession.ts のテスト', () => {
 
             expect(get(openTabs)).toEqual([]);
             expect(get(activeTabId)).toBeNull();
+        });
+    });
+
+    describe('startup_file 純粋関数群', () => {
+        it('normalizeStartupFileMode が有効値以外を "none" に正規化すること', () => {
+            expect(normalizeStartupFileMode(undefined)).toBe('none');
+            expect(normalizeStartupFileMode(null)).toBe('none');
+            expect(normalizeStartupFileMode('')).toBe('none');
+            expect(normalizeStartupFileMode('unknown')).toBe('none');
+            expect(normalizeStartupFileMode('none')).toBe('none');
+            expect(normalizeStartupFileMode('dashboard')).toBe('dashboard');
+            expect(normalizeStartupFileMode('file')).toBe('file');
+        });
+
+        it('extractFileNameFromPath が Windows / POSIX パスからファイル名を抽出すること', () => {
+            expect(extractFileNameFromPath('C:\\Vault\\Notes\\Index.md')).toBe('Index.md');
+            expect(extractFileNameFromPath('/Users/test/notes/daily.md')).toBe('daily.md');
+            expect(extractFileNameFromPath('  /notes/memo.md  ')).toBe('memo.md');
+            expect(extractFileNameFromPath('readme.md')).toBe('readme.md');
+            expect(extractFileNameFromPath('   ')).toBe('');
+        });
+
+        it('isSameStartupFilePath が区切り文字・大文字小文字・前後空白を吸収して判定すること', () => {
+            expect(isSameStartupFilePath('C:\\Vault\\Notes\\Index.md', ' c:/vault/notes/index.md ')).toBe(true);
+            expect(isSameStartupFilePath('/notes/a.md', '/notes/b.md')).toBe(false);
+            expect(isSameStartupFilePath('', '/notes/a.md')).toBe(false);
+        });
+
+        it('resolveStartupFileTarget が mode ごとの解決結果を返すこと', () => {
+            const dashTab = createDashboardTabData({ workspaceId: 'ws-1', workspaceName: '仕事' });
+            const fileTab = createFileTabData({
+                id: 'tab-win',
+                path: 'C:\\Vault\\Notes\\Target.md',
+                title: 'Target.md',
+            });
+
+            expect(
+                resolveStartupFileTarget(
+                    { id: 'ws-1', name: '仕事', startup_file_mode: null, startup_file_path: null },
+                    [fileTab]
+                )
+            ).toEqual({ action: 'none' });
+
+            expect(
+                resolveStartupFileTarget(
+                    { id: 'ws-1', name: '仕事', startup_file_mode: 'dashboard', startup_file_path: null },
+                    [fileTab]
+                )
+            ).toEqual({ action: 'open-dashboard', workspaceId: 'ws-1', workspaceName: '仕事' });
+
+            expect(
+                resolveStartupFileTarget(
+                    { id: 'ws-1', name: '仕事', startup_file_mode: 'dashboard', startup_file_path: null },
+                    [fileTab, dashTab]
+                )
+            ).toEqual({ action: 'activate-existing', tabId: 'dashboard-ws-1' });
+
+            expect(
+                resolveStartupFileTarget(
+                    { id: 'ws-1', name: '仕事', startup_file_mode: 'file', startup_file_path: '   ' },
+                    [fileTab]
+                )
+            ).toEqual({ action: 'invalid-file-path' });
+
+            expect(
+                resolveStartupFileTarget(
+                    { id: 'ws-1', name: '仕事', startup_file_mode: 'file', startup_file_path: 'c:/vault/notes/target.md' },
+                    [fileTab]
+                )
+            ).toEqual({ action: 'activate-existing', tabId: 'tab-win' });
+
+            expect(
+                resolveStartupFileTarget(
+                    { id: 'ws-1', name: '仕事', startup_file_mode: 'file', startup_file_path: 'C:\\Vault\\Notes\\New.md' },
+                    [fileTab]
+                )
+            ).toEqual({ action: 'open-file', path: 'C:\\Vault\\Notes\\New.md', title: 'New.md' });
+        });
+    });
+
+    describe('applyWorkspaceSession (applyStartupFile オプション)', () => {
+        it('applyStartupFile が未指定/false の場合は startup_file_mode が設定されていても適用しないこと', async () => {
+            vi.mocked(invoke).mockImplementation(async (cmd) => {
+                if (cmd === 'read_file_content') return 'saved body';
+                return undefined;
+            });
+
+            const ws = createDefaultWorkspace({
+                id: 'ws-1',
+                name: '仕事',
+                saved_tabs: [{ id: 't1', path: '/notes/a.md', title: 'a.md', isEditing: false }],
+                active_tab_id: 't1',
+                startup_file_mode: 'dashboard',
+            });
+            workspacesStore.set([ws]);
+            currentWorkspaceIndex.set(0);
+
+            await applyWorkspaceSession(ws);
+
+            expect(get(openTabs).map((t) => t.id)).toEqual(['t1']);
+            expect(get(activeTabId)).toBe('t1');
+            expect(invoke).not.toHaveBeenCalledWith('load_dashboard', expect.anything());
+        });
+
+        it('dashboard モードで既存タブにダッシュボードがない場合、saved_tabs を保持しつつ追加してアクティブにすること', async () => {
+            vi.mocked(invoke).mockImplementation(async (cmd) => {
+                if (cmd === 'read_file_content') return 'saved body';
+                if (cmd === 'load_dashboard') return '# Dashboard Body';
+                return undefined;
+            });
+
+            const ws = createDefaultWorkspace({
+                id: 'ws-1',
+                name: '仕事',
+                saved_tabs: [{ id: 't1', path: '/notes/a.md', title: 'a.md', isEditing: true }],
+                active_tab_id: 't1',
+                startup_file_mode: 'dashboard',
+            });
+            workspacesStore.set([ws]);
+            currentWorkspaceIndex.set(0);
+
+            await applyWorkspaceSession(ws, { applyStartupFile: true });
+
+            const tabs = get(openTabs);
+            expect(tabs).toHaveLength(2);
+            expect(tabs[0].id).toBe('t1');
+            expect(tabs[1]).toMatchObject({
+                id: 'dashboard-ws-1',
+                path: '__DASHBOARD__ws-1',
+                title: 'Dashboard: 仕事',
+                content: '# Dashboard Body',
+                isDashboard: true,
+                workspaceId: 'ws-1',
+                isEditing: false,
+                isDirty: false,
+            });
+            expect(get(activeTabId)).toBe('dashboard-ws-1');
+        });
+
+        it('dashboard モードで既にダッシュボードタブが復元されている場合、重複追加せず isEditing: false でアクティブにすること', async () => {
+            vi.mocked(invoke).mockImplementation(async (cmd) => {
+                if (cmd === 'read_file_content') return 'saved body';
+                if (cmd === 'load_dashboard') return '# Dashboard Body';
+                return undefined;
+            });
+
+            const ws = createDefaultWorkspace({
+                id: 'ws-1',
+                name: '仕事',
+                saved_tabs: [
+                    { id: 't1', path: '/notes/a.md', title: 'a.md', isEditing: false },
+                    { id: 'dashboard-ws-1', path: '__DASHBOARD__ws-1', title: 'Dashboard: 仕事', isEditing: true },
+                ],
+                active_tab_id: 't1',
+                startup_file_mode: 'dashboard',
+            });
+            workspacesStore.set([ws]);
+            currentWorkspaceIndex.set(0);
+
+            await applyWorkspaceSession(ws, { applyStartupFile: true });
+
+            const tabs = get(openTabs);
+            expect(tabs).toHaveLength(2);
+            expect(tabs[1].isEditing).toBe(false);
+            expect(get(activeTabId)).toBe('dashboard-ws-1');
+            // restoreTabs での1回のみ load_dashboard が呼ばれること（重複読み込みしない）
+            expect(vi.mocked(invoke).mock.calls.filter((c) => c[0] === 'load_dashboard')).toHaveLength(1);
+        });
+
+        it('file モードで一致する既存タブがない場合、saved_tabs を保持しつつ新規タブを追加してアクティブにすること', async () => {
+            vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+                if (cmd === 'read_file_content') {
+                    return `content:${(args as { path: string }).path}`;
+                }
+                return undefined;
+            });
+
+            const ws = createDefaultWorkspace({
+                id: 'ws-1',
+                name: '仕事',
+                saved_tabs: [{ id: 't1', path: 'C:\\Vault\\Other.md', title: 'Other.md', isEditing: true }],
+                active_tab_id: 't1',
+                startup_file_mode: 'file',
+                startup_file_path: 'C:\\Vault\\Index.md',
+            });
+            workspacesStore.set([ws]);
+            currentWorkspaceIndex.set(0);
+
+            await applyWorkspaceSession(ws, { applyStartupFile: true });
+
+            const tabs = get(openTabs);
+            expect(tabs).toHaveLength(2);
+            expect(tabs[0].id).toBe('t1');
+            expect(tabs[1]).toMatchObject({
+                path: 'C:\\Vault\\Index.md',
+                title: 'Index.md',
+                content: 'content:C:\\Vault\\Index.md',
+                isEditing: false,
+                isDirty: false,
+                lastModified: 0,
+                isDashboard: false,
+            });
+            expect(get(activeTabId)).toBe(tabs[1].id);
+        });
+
+        it('file モードで Windows の区切り文字・大文字小文字揺れで既存タブに一致する場合、重複追加せず isEditing: false でアクティブにすること', async () => {
+            vi.mocked(invoke).mockImplementation(async (cmd) => {
+                if (cmd === 'read_file_content') return 'target body';
+                return undefined;
+            });
+
+            const ws = createDefaultWorkspace({
+                id: 'ws-1',
+                name: '仕事',
+                saved_tabs: [
+                    { id: 't1', path: '/notes/a.md', title: 'a.md', isEditing: false },
+                    { id: 't-target', path: 'C:\\Vault\\Notes\\Target.md', title: 'Target.md', isEditing: true },
+                ],
+                active_tab_id: 't1',
+                startup_file_mode: 'file',
+                startup_file_path: 'c:/vault/notes/target.md',
+            });
+            workspacesStore.set([ws]);
+            currentWorkspaceIndex.set(0);
+
+            await applyWorkspaceSession(ws, { applyStartupFile: true });
+
+            const tabs = get(openTabs);
+            expect(tabs).toHaveLength(2);
+            expect(tabs[1].isEditing).toBe(false);
+            expect(get(activeTabId)).toBe('t-target');
+            // 起動ターゲット用に追加読み込みは行われない（restoreTabs 時の 2 回のみ）
+            expect(vi.mocked(invoke).mock.calls.filter((c) => c[0] === 'read_file_content')).toHaveLength(2);
+        });
+
+        it('file モードでパスが空または読み込み失敗した場合、エラーログのみ出して通常の復元状態へフォールバックすること', async () => {
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+                    if (cmd === 'read_file_content') {
+                        const p = (args as { path: string }).path;
+                        if (p === '/notes/missing.md') {
+                            throw new Error('File not found');
+                        }
+                        return 'normal body';
+                    }
+                    return undefined;
+                });
+
+                // ケース1: startup_file_path が空
+                const wsEmpty = createDefaultWorkspace({
+                    id: 'ws-1',
+                    name: '仕事',
+                    saved_tabs: [{ id: 't1', path: '/notes/a.md', title: 'a.md', isEditing: false }],
+                    active_tab_id: 't1',
+                    startup_file_mode: 'file',
+                    startup_file_path: '   ',
+                });
+                workspacesStore.set([wsEmpty]);
+                currentWorkspaceIndex.set(0);
+
+                await applyWorkspaceSession(wsEmpty, { applyStartupFile: true });
+                expect(get(openTabs).map((t) => t.id)).toEqual(['t1']);
+                expect(get(activeTabId)).toBe('t1');
+
+                // ケース2: 存在しないファイルで read_file_content が失敗
+                const wsMissing = createDefaultWorkspace({
+                    id: 'ws-1',
+                    name: '仕事',
+                    saved_tabs: [{ id: 't1', path: '/notes/a.md', title: 'a.md', isEditing: false }],
+                    active_tab_id: 't1',
+                    startup_file_mode: 'file',
+                    startup_file_path: '/notes/missing.md',
+                });
+                workspacesStore.set([wsMissing]);
+
+                await applyWorkspaceSession(wsMissing, { applyStartupFile: true });
+                expect(get(openTabs).map((t) => t.id)).toEqual(['t1']);
+                expect(get(activeTabId)).toBe('t1');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('dashboard モードで load_dashboard が失敗した場合もエラーログを出して通常復元へフォールバックすること', async () => {
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                vi.mocked(invoke).mockImplementation(async (cmd) => {
+                    if (cmd === 'read_file_content') return 'normal body';
+                    if (cmd === 'load_dashboard') throw new Error('Dashboard IO error');
+                    return undefined;
+                });
+
+                const ws = createDefaultWorkspace({
+                    id: 'ws-1',
+                    name: '仕事',
+                    saved_tabs: [{ id: 't1', path: '/notes/a.md', title: 'a.md', isEditing: false }],
+                    active_tab_id: 't1',
+                    startup_file_mode: 'dashboard',
+                });
+                workspacesStore.set([ws]);
+                currentWorkspaceIndex.set(0);
+
+                await applyWorkspaceSession(ws, { applyStartupFile: true });
+
+                expect(get(openTabs).map((t) => t.id)).toEqual(['t1']);
+                expect(get(activeTabId)).toBe('t1');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('saved_tabs が空でも applyStartupFile: true なら起動時ファイルが開かれること', async () => {
+            vi.mocked(invoke).mockImplementation(async (cmd) => {
+                if (cmd === 'read_file_content') return 'start body';
+                return undefined;
+            });
+
+            const ws = createDefaultWorkspace({
+                id: 'ws-1',
+                name: '仕事',
+                saved_tabs: [],
+                active_tab_id: null,
+                startup_file_mode: 'file',
+                startup_file_path: '/notes/start.md',
+            });
+            workspacesStore.set([ws]);
+            currentWorkspaceIndex.set(0);
+
+            await applyWorkspaceSession(ws, { applyStartupFile: true });
+
+            const tabs = get(openTabs);
+            expect(tabs).toHaveLength(1);
+            expect(tabs[0].path).toBe('/notes/start.md');
+            expect(get(activeTabId)).toBe(tabs[0].id);
         });
     });
 });

@@ -137,4 +137,49 @@ pub struct Workspace {
     pub image_folders: Option<Vec<String>>,
     #[serde(default)]
     pub show_properties: Option<bool>,
+    #[serde(default)]
+    pub startup_file_mode: Option<String>,
+    #[serde(default)]
+    pub startup_file_path: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_workspace_backward_compatibility_without_startup_file_fields() {
+        let legacy_json = r#"{
+            "id": "ws-legacy",
+            "name": "Legacy",
+            "category": "Active",
+            "nodes": []
+        }"#;
+
+        let ws: Workspace = serde_json::from_str(legacy_json).expect("旧形式JSONのデシリアライズに失敗");
+        assert_eq!(ws.id, "ws-legacy");
+        assert_eq!(ws.startup_file_mode, None);
+        assert_eq!(ws.startup_file_path, None);
+    }
+
+    #[test]
+    fn test_workspace_roundtrip_with_startup_file_fields() {
+        let legacy_json = r#"{
+            "id": "ws-1",
+            "name": "Work",
+            "category": "Active",
+            "nodes": [],
+            "startup_file_mode": "file",
+            "startup_file_path": "C:\\notes\\index.md"
+        }"#;
+
+        let ws: Workspace = serde_json::from_str(legacy_json).expect("デシリアライズに失敗");
+        assert_eq!(ws.startup_file_mode.as_deref(), Some("file"));
+        assert_eq!(ws.startup_file_path.as_deref(), Some("C:\\notes\\index.md"));
+
+        let serialized = serde_json::to_string(&ws).expect("シリアライズに失敗");
+        let deserialized: Workspace = serde_json::from_str(&serialized).expect("再デシリアライズに失敗");
+        assert_eq!(deserialized.startup_file_mode.as_deref(), Some("file"));
+        assert_eq!(deserialized.startup_file_path.as_deref(), Some("C:\\notes\\index.md"));
+    }
 }

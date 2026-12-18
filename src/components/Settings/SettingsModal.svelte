@@ -17,6 +17,7 @@
   import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
   import { requestSaveWorkspaces } from '../../lib/workspace/workspaceManager';
+  import { normalizeStartupFileMode, type StartupFileMode } from '../../lib/workspace/workspaceSession';
   import { X } from 'lucide-svelte';
 
   const dispatch = createEventDispatcher();
@@ -62,6 +63,47 @@
 
   function handleStartupWorkspaceChange() {
     setStartupWorkspaceId(tempStartupWorkspaceId || null);
+  }
+
+  // 起動時に開くファイル設定（現在のワークスペース）
+  $: currentWorkspace = $workspacesStore[$currentWorkspaceIndex];
+  $: currentStartupFileMode = normalizeStartupFileMode(currentWorkspace?.startup_file_mode);
+  $: currentStartupFilePath = currentWorkspace?.startup_file_path || '';
+
+  function setWorkspaceStartupFileMode(mode: StartupFileMode) {
+    workspacesStore.update(wsList =>
+      wsList.map((ws, idx) =>
+        idx === $currentWorkspaceIndex
+          ? { ...ws, startup_file_mode: mode }
+          : ws
+      )
+    );
+    requestSaveWorkspaces();
+  }
+
+  async function selectStartupFile() {
+    const selectedPath = await openDialog({ directory: false, multiple: false });
+    if (typeof selectedPath === 'string' && selectedPath.trim()) {
+      workspacesStore.update(wsList =>
+        wsList.map((ws, idx) =>
+          idx === $currentWorkspaceIndex
+            ? { ...ws, startup_file_mode: 'file', startup_file_path: selectedPath }
+            : ws
+        )
+      );
+      requestSaveWorkspaces();
+    }
+  }
+
+  function clearStartupFilePath() {
+    workspacesStore.update(wsList =>
+      wsList.map((ws, idx) =>
+        idx === $currentWorkspaceIndex
+          ? { ...ws, startup_file_path: null }
+          : ws
+      )
+    );
+    requestSaveWorkspaces();
   }
 
   // タグ管理の処理
@@ -275,6 +317,89 @@
             </div>
           </div>
           <div class="text-xs opacity-50 mt-1">※指定したワークスペースが削除された場合は、自動的に「最後に開いたワークスペース」に戻ります。</div>
+        </div>
+
+        <hr class="mb-6 border-0 border-t" style="border-color: color-mix(in srgb, var(--text-color) 10%, transparent);">
+
+        <!-- 起動時に開くファイル設定エリア（現在のワークスペース） -->
+        <div class="mb-6">
+          <div class="text-sm opacity-80 mb-2">起動時に開くファイル (現在のワークスペース)</div>
+          <div
+            class="rounded p-3 border space-y-2"
+            style="background-color: color-mix(in srgb, var(--text-color) 3%, transparent); border-color: color-mix(in srgb, var(--text-color) 10%, transparent);"
+          >
+            <label class="flex items-center space-x-3 cursor-pointer">
+              <input
+                type="radio"
+                name="startupFileMode"
+                value="none"
+                class="cursor-pointer"
+                style="accent-color: var(--accent-color);"
+                checked={currentStartupFileMode === 'none'}
+                disabled={!currentWorkspace}
+                on:change={() => setWorkspaceStartupFileMode('none')}
+              />
+              <span class="text-sm">デフォルト（指定なし）</span>
+            </label>
+
+            <label class="flex items-center space-x-3 cursor-pointer">
+              <input
+                type="radio"
+                name="startupFileMode"
+                value="dashboard"
+                class="cursor-pointer"
+                style="accent-color: var(--accent-color);"
+                checked={currentStartupFileMode === 'dashboard'}
+                disabled={!currentWorkspace}
+                on:change={() => setWorkspaceStartupFileMode('dashboard')}
+              />
+              <span class="text-sm">Obcowaのダッシュボード</span>
+            </label>
+
+            <label class="flex items-center space-x-3 cursor-pointer">
+              <input
+                type="radio"
+                name="startupFileMode"
+                value="file"
+                class="cursor-pointer"
+                style="accent-color: var(--accent-color);"
+                checked={currentStartupFileMode === 'file'}
+                disabled={!currentWorkspace}
+                on:change={() => setWorkspaceStartupFileMode('file')}
+              />
+              <span class="text-sm">指定したファイル</span>
+            </label>
+
+            <div class="pl-6 pt-1 flex items-center gap-2">
+              <div
+                class="min-w-0 flex-1 rounded px-2.5 py-2 text-sm border truncate {currentStartupFileMode !== 'file' ? 'opacity-40' : currentStartupFilePath ? '' : 'opacity-60'}"
+                style="background-color: var(--bg-color); color: var(--text-color); border-color: color-mix(in srgb, var(--text-color) 15%, transparent);"
+                title={currentStartupFilePath || 'ファイルが選択されていません'}
+              >
+                {currentStartupFilePath || 'ファイルが選択されていません'}
+              </div>
+              <button
+                type="button"
+                class="shrink-0 px-3 py-2 rounded text-sm border transition hover:bg-[color-mix(in_srgb,var(--text-color)_12%,transparent)] disabled:opacity-40 disabled:cursor-not-allowed"
+                style="background-color: color-mix(in srgb, var(--text-color) 6%, transparent); border-color: color-mix(in srgb, var(--text-color) 12%, transparent); color: var(--text-color);"
+                disabled={currentStartupFileMode !== 'file' || !currentWorkspace}
+                on:click={selectStartupFile}
+              >ファイルを選択</button>
+              <button
+                type="button"
+                class="shrink-0 px-3 py-2 rounded text-sm border transition hover:bg-[color-mix(in_srgb,var(--text-color)_12%,transparent)] disabled:opacity-40 disabled:cursor-not-allowed"
+                style="background-color: color-mix(in srgb, var(--text-color) 6%, transparent); border-color: color-mix(in srgb, var(--text-color) 12%, transparent); color: var(--text-color);"
+                disabled={currentStartupFileMode !== 'file' || !currentStartupFilePath || !currentWorkspace}
+                on:click={clearStartupFilePath}
+              >クリア</button>
+            </div>
+          </div>
+          <div class="text-xs opacity-50 mt-1">※ 前回開いていたタブは保持したまま、指定したタブを追加してアクティブにします。</div>
+          {#if currentStartupFileMode === 'file' && !currentStartupFilePath}
+            <div class="text-xs opacity-70 mt-1" style="color: color-mix(in srgb, var(--accent-color) 80%, var(--text-color));">
+              ※ ファイルが未選択のため、起動時は前回開いていたタブのみ復元されます。
+            </div>
+          {/if}
         </div>
 
         <hr class="mb-6 border-0 border-t" style="border-color: color-mix(in srgb, var(--text-color) 10%, transparent);">

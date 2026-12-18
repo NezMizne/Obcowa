@@ -35,6 +35,8 @@ export function createDefaultWorkspace(
         task_exclude_headings: null,
         image_folders: null,
         show_properties: null,
+        startup_file_mode: null,
+        startup_file_path: null,
         ...overrides,
     };
 }

@@ -281,5 +281,80 @@ describe('workspaceInit.ts のテスト', () => {
       expect(ws1After?.saved_tabs).toEqual(updatedTabs);
       expect(ws1After?.active_tab_id).toBe('user-tab');
     });
+
+    it('startup_file_mode が "dashboard" の場合、起動時に既存タブに加えてダッシュボードが開きアクティブになること', async () => {
+      const workspaces = makeWorkspaces();
+      workspaces[1] = createDefaultWorkspace({
+        id: 'ws-1',
+        name: '仕事',
+        category: 'Active',
+        saved_tabs: [{ id: 'saved-1', path: '/notes/saved.md', title: 'saved.md', isEditing: false }],
+        active_tab_id: 'saved-1',
+        startup_file_mode: 'dashboard',
+      });
+
+      vi.mocked(invoke).mockImplementation(async (cmd) => {
+        if (cmd === 'load_workspaces') return workspaces;
+        if (cmd === 'read_file_content') return 'saved body';
+        if (cmd === 'load_dashboard') return 'dashboard body';
+        return undefined;
+      });
+
+      setStartupMode('fixed');
+      setStartupWorkspaceId('ws-1');
+
+      await initializeWorkspaceSession('');
+
+      const tabs = get(openTabs);
+      expect(tabs.map((t) => t.id)).toEqual(['saved-1', 'dashboard-ws-1']);
+      expect(tabs[1]).toMatchObject({
+        path: '__DASHBOARD__ws-1',
+        title: 'Dashboard: 仕事',
+        content: 'dashboard body',
+        isDashboard: true,
+        isEditing: false,
+      });
+      expect(get(activeTabId)).toBe('dashboard-ws-1');
+    });
+
+    it('startup_file_mode が "file" の場合、起動時に既存タブに加えて指定ファイルが開きアクティブになること', async () => {
+      const workspaces = makeWorkspaces();
+      workspaces[1] = createDefaultWorkspace({
+        id: 'ws-1',
+        name: '仕事',
+        category: 'Active',
+        saved_tabs: [{ id: 'saved-1', path: 'C:\\notes\\saved.md', title: 'saved.md', isEditing: false }],
+        active_tab_id: 'saved-1',
+        startup_file_mode: 'file',
+        startup_file_path: 'C:\\notes\\start.md',
+      });
+
+      vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+        if (cmd === 'load_workspaces') return workspaces;
+        if (cmd === 'read_file_content') {
+          const p = (args as { path: string }).path;
+          return `body:${p}`;
+        }
+        return undefined;
+      });
+
+      setStartupMode('fixed');
+      setStartupWorkspaceId('ws-1');
+
+      await initializeWorkspaceSession('');
+
+      const tabs = get(openTabs);
+      expect(tabs).toHaveLength(2);
+      expect(tabs[0].id).toBe('saved-1');
+      expect(tabs[1]).toMatchObject({
+        path: 'C:\\notes\\start.md',
+        title: 'start.md',
+        content: 'body:C:\\notes\\start.md',
+        isEditing: false,
+        isDirty: false,
+        lastModified: 0,
+      });
+      expect(get(activeTabId)).toBe(tabs[1].id);
+    });
   });
 });

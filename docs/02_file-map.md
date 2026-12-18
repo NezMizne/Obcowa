@@ -55,6 +55,7 @@ A03_Obcowa/
 │   │   │   └── outlineUtils.ts
 │   │   ├── Settings
 │   │   │   ├── SettingsModal.svelte
+│   │   │   ├── SettingsModal.test.ts
 │   │   │   ├── StyleSettings.svelte
 │   │   │   ├── ThemeSettings.svelte
 │   │   │   └── ThemeSettings.test.ts
@@ -328,7 +329,18 @@ A03_Obcowa/
   └── import ../../lib/stores
   └── import @tauri-apps/plugin-dialog
   └── import ../../lib/workspace/workspaceManager
+  └── import ../../lib/workspace/workspaceSession
   └── import lucide-svelte
+
+📄 `src/components/Settings/SettingsModal.test.ts`
+  └── import vitest
+  └── import @testing-library/svelte
+  └── import @tauri-apps/api/core
+  └── import @tauri-apps/plugin-dialog
+  └── import svelte/store
+  └── import ./SettingsModal.svelte
+  └── import ../../lib/stores
+  └── import ../../lib/workspace/workspaceManager
 
 📄 `src/components/Settings/StyleSettings.svelte`
   └── import ../../features/styleSettings/styleStore
@@ -578,13 +590,11 @@ A03_Obcowa/
   └── import vitest
   └── import @tauri-apps/api/core
   └── import svelte/store
-  └── import ./workspaceSession
   └── import ./workspaceManager
 
 📄 `src/lib/workspace/workspaceSession.ts`
   └── import svelte/store
   └── import ../tauri/generated
-  └── import ../utils/pathUtils
 
 📄 `src/routes/+page.svelte`
   └── import svelte
@@ -641,6 +651,8 @@ A03_Obcowa/
 
 📄 `src-tauri/src/models.rs`
   └── use/mod serde::{Deserialize, Serialize}
+  └── use/mod tests {
+    use super::*
 
 📄 `src-tauri/src/search_ops.rs`
   └── use/mod std::fs
@@ -742,6 +754,7 @@ A03_Obcowa/
 
 ### src/components/Settings/
 - `src/components/Settings/SettingsModal.svelte` : --- START OF src/components/SettingsModal.svelte ---
+- `src/components/Settings/SettingsModal.test.ts` : 責務: SettingsModal.svelte（起動時に開くファイル設定 UI とストア/保存連携）の単体テスト
 - `src/components/Settings/StyleSettings.svelte` : --- START OF src/components/StyleSettings.svelte ---
   - `export let tempStyle`
   - `export let tempCustomSlots`
@@ -988,8 +1001,13 @@ A03_Obcowa/
   - `export function setWorkspaceNodeCategory(targetNode: TreeVirtualNode, newCategory: string)`
 - `src/lib/workspace/workspaceSession.test.ts` : 責務: workspaceSession.ts（タブ復元・activeTabId解決・タブ生成ヘルパー・セッション反映）の単体テスト
 - `src/lib/workspace/workspaceSession.ts` : 責務: ワークスペースのタブ復元およびセッション状態（タブ・検索ソート）のストア反映
+  - `export type StartupFileMode`
+  - `export interface ApplyWorkspaceSessionOptions`
+  - `export type StartupFileTargetResolution`
+  - `export function normalizeStartupFileMode(mode?: string | null)`
+  - `export function extractFileNameFromPath(filePath: string)`
+  - `export function activateTabInList(tabs: TabData[], _targetTabId: string)`
   - `export async function restoreTabs(savedTabs: SavedTab[])`
-  - `export async function applyWorkspaceSession(ws: Workspace | undefined)`
 
 ### src/routes/
 - `src/routes/+layout.svelte` : （説明未記載）

@@ -64,6 +64,8 @@ export interface Workspace {
     task_exclude_headings?: string[] | null;
     image_folders?: string[] | null;
     show_properties?: boolean | null;
+    startup_file_mode?: string | null;
+    startup_file_path?: string | null;
 }
 
 export interface SearchResultItem {

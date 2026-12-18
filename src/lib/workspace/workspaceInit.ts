@@ -91,7 +91,7 @@ export async function initializeWorkspaceSession(searchQuery: string): Promise<v
       setLastWorkspaceId(ws.id);
     }
 
-    await applyWorkspaceSession(ws);
+    await applyWorkspaceSession(ws, { applyStartupFile: true });
   }
 
   // バックグラウンドでツリーを最新化
