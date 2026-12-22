@@ -53,10 +53,12 @@ describe('pathUtils.ts のテスト', () => {
     });
 
     describe('normalizePath', () => {
-        it('バックスラッシュをスラッシュへ変換し、末尾スラッシュを除去して小文字化すること', () => {
+        it('バックスラッシュをスラッシュへ変換し、連続・末尾スラッシュを除去して小文字化すること', () => {
             expect(normalizePath('C:\\Users\\Note\\Daily\\')).toBe('c:/users/note/daily');
-            expect(normalizePath('/Users/Note/Folder///')).toBe('/users/note/folder');
+            expect(normalizePath('C:\\Users\\\\Note//Sub///File.MD')).toBe('c:/users/note/sub/file.md');
+            expect(normalizePath('/Users/Note//Folder///')).toBe('/users/note/folder');
             expect(normalizePath('Notes/Sub/File.MD')).toBe('notes/sub/file.md');
+            expect(normalizePath('\\\\Server\\Share\\Notes\\\\File.md')).toBe('//server/share/notes/file.md');
         });
 
         it('空文字・null・undefined の場合は空文字を返すこと', () => {
@@ -67,8 +69,9 @@ describe('pathUtils.ts のテスト', () => {
     });
 
     describe('isSamePath', () => {
-        it('区切り文字・大文字小文字・末尾スラッシュが異なる同一パスを true と判定すること', () => {
+        it('区切り文字・大文字小文字・連続/末尾スラッシュが異なる同一パスを true と判定すること', () => {
             expect(isSamePath('C:\\Vault\\Notes\\Todo.md', 'c:/vault/notes/todo.md')).toBe(true);
+            expect(isSamePath('C:\\Vault\\\\Notes//Todo.md', 'c:/vault/notes/todo.md')).toBe(true);
             expect(isSamePath('/Vault/Folder/', '/vault/folder///')).toBe(true);
         });
 

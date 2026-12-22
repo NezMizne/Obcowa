@@ -45,11 +45,15 @@ export function buildDashboardTabId(workspaceId: string): string {
 }
 
 /**
- * パスの表記ゆれ（バックスラッシュ→スラッシュ統一、末尾スラッシュ除去、小文字化）を正規化する
+ * パスの表記ゆれ（バックスラッシュ→スラッシュ統一、連続/末尾スラッシュ除去、小文字化）を正規化する
  */
 export function normalizePath(path: string | undefined | null): string {
     if (!path) return '';
-    return path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    const replaced = path.replace(/\\/g, '/');
+    // 先頭の UNC プレフィックス（//server/share 形式）のみ保持し、それ以外の連続スラッシュは1つに圧縮する
+    const uncPrefix = /^\/\/(?!\/)/.test(replaced) ? '//' : '';
+    const body = uncPrefix ? replaced.slice(2) : replaced;
+    return (uncPrefix + body.replace(/\/+/g, '/')).replace(/\/+$/, '').toLowerCase();
 }
 
 /**

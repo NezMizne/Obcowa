@@ -1,6 +1,7 @@
 // ワークスペースのノードツリー最新化およびスマートフォルダ評価、ワークスペースのファイル一覧取得
 import { invoke } from '@tauri-apps/api/core';
 import type { SearchResultItem, VirtualNode, Workspace } from '../tauri/generated';
+import { normalizePath } from '../utils/pathUtils';
 
 
 /**
@@ -88,12 +89,6 @@ export function groupNodesByCategory(nodes: any[], categoryOrder: string[] = [],
   return { groups, sortedCategories };
 }
 
-/** パスの表記ゆれ（スラッシュ・バックスラッシュ・大文字小文字）を統一する補助関数 */
-function normalizePath(p: string | undefined | null): string {
-  if (!p) return '';
-  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-}
-
 // 親のソート設定を引き継ぐためのオプショナル引数を追加
 export async function refreshTree(nodes: VirtualNode[], workspaceNodes: VirtualNode[], parentSortBy?: string, parentSortOrder?: string): Promise<VirtualNode[]> {
   const updatedNodes: VirtualNode[] = [];
@@ -171,16 +166,39 @@ export function getWorkspaceNodes(
 }
 
 /**
+ * ツリー走査および検索ユーティリティで扱うノードの共通構造型（VirtualNode互換）
+ */
+export interface TreeNodeLike {
+    type: string;
+    name?: string;
+    title?: string;
+    path?: string;
+    original_path?: string | null;
+    created?: number;
+    modified?: number;
+    children?: TreeNodeLike[];
+}
+
+/**
  * ワークスペースのノード群から、「ファイル名(小文字・拡張子なし) → ノードの配列」の辞書を作成します。
  * 将来の Wikiリンク や 引用(![[...]]) の解決を O(1) で高速に行うためのインデックスです。
+ * 同一実体パス（正規化後一致）のノードが複数箇所にある場合は1件のみ登録します。
  */
-export function buildFilenameIndex(nodes: any[]): Map<string, any[]> {
-    const map = new Map<string, any[]>();
-    
-    function traverse(nodeList: any[]) {
+export function buildFilenameIndex(nodes: TreeNodeLike[]): Map<string, TreeNodeLike[]> {
+    const map = new Map<string, TreeNodeLike[]>();
+    const seenPaths = new Set<string>();
+
+    function traverse(nodeList: TreeNodeLike[]) {
         for (const node of nodeList) {
             if (node.type === 'File') {
-                const name = node.name || node.title || node.path?.split(/[/\\]/).pop() || '';
+                const rawPath = node.path || node.original_path || '';
+                const normPath = normalizePath(rawPath);
+                if (normPath) {
+                    if (seenPaths.has(normPath)) continue;
+                    seenPaths.add(normPath);
+                }
+
+                const name = node.name || node.title || rawPath.split(/[/\\]/).pop() || '';
                 const dotIndex = name.lastIndexOf('.');
                 const baseName = dotIndex !== -1 ? name.substring(0, dotIndex) : name;
                 const key = baseName.trim().toLowerCase();
@@ -192,7 +210,7 @@ export function buildFilenameIndex(nodes: any[]): Map<string, any[]> {
             }
         }
     }
-    
+
     traverse(nodes);
     return map;
 }
@@ -200,19 +218,28 @@ export function buildFilenameIndex(nodes: any[]): Map<string, any[]> {
 /**
  * JS側で完結する高速なファイル名部分一致検索。
  * Rustに巨大なJSONを送らずに、検索タブ用の結果配列を生成します。
+ * 同一実体パス（正規化後一致）のファイルは1件のみ結果に含めます。
  */
-export function searchFilesByName(nodes: any[], query: string): SearchResultItem[] {
+export function searchFilesByName(nodes: TreeNodeLike[], query: string): SearchResultItem[] {
     const results: SearchResultItem[] = [];
+    const seenPaths = new Set<string>();
     const queryLower = query.trim().toLowerCase();
     if (!queryLower) return results;
 
-    function traverse(nodeList: any[]) {
+    function traverse(nodeList: TreeNodeLike[]) {
         for (const node of nodeList) {
             if (node.type === 'File') {
-                const name = node.name || node.title || node.path?.split(/[/\\]/).pop() || '';
+                const rawPath = node.path || node.original_path || '';
+                const name = node.name || node.title || rawPath.split(/[/\\]/).pop() || '';
                 if (name.toLowerCase().includes(queryLower)) {
+                    const normPath = normalizePath(rawPath);
+                    if (normPath) {
+                        if (seenPaths.has(normPath)) continue;
+                        seenPaths.add(normPath);
+                    }
+
                     results.push({
-                        path: node.path || node.original_path,
+                        path: rawPath,
                         name,
                         snippet: "(ファイル名に一致)",
                         created_at: node.created || 0,
@@ -224,7 +251,7 @@ export function searchFilesByName(nodes: any[], query: string): SearchResultItem
             }
         }
     }
-    
+
     traverse(nodes);
     return results;
 }
@@ -232,20 +259,25 @@ export function searchFilesByName(nodes: any[], query: string): SearchResultItem
 /**
  * ノードツリーからファイルのパスのみを抽出し、フラットな文字列配列を生成します。
  * 巨大なツリーオブジェクト全体をRustへ送るIPC通信のオーバーヘッドを削減するために使用します。
+ * 正規化パスを基準に重複排除しつつ、元の実パスを1つ保持して返します。
  */
-export function extractFilePaths(nodes: any[]): string[] {
-    const paths = new Set<string>(); // 重複排除のためにSetを使用
-    
-    function traverse(nodeList: any[]) {
+export function extractFilePaths(nodes: TreeNodeLike[]): string[] {
+    const uniquePaths = new Map<string, string>(); // key: 正規化パス, value: 最初に見つかった元パス
+
+    function traverse(nodeList: TreeNodeLike[]) {
         for (const node of nodeList) {
-            if (node.type === 'File' && (node.path || node.original_path)) {
-                paths.add(node.path || node.original_path);
+            if (node.type === 'File') {
+                const rawPath = node.path || node.original_path;
+                const normPath = normalizePath(rawPath);
+                if (rawPath && normPath && !uniquePaths.has(normPath)) {
+                    uniquePaths.set(normPath, rawPath);
+                }
             } else if (node.type === 'Folder' && node.children) {
                 traverse(node.children);
             }
         }
     }
-    
+
     traverse(nodes);
-    return Array.from(paths);
+    return Array.from(uniquePaths.values());
 }

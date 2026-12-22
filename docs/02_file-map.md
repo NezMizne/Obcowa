@@ -274,13 +274,16 @@ A03_Obcowa/
 
 📄 `src/components/Editor/previewExtensions.test.ts`
   └── import vitest
-  └── import ./previewExtensions
+  └── import svelte/store
+  └── import @tauri-apps/api/core
+  └── import ../../lib/workspace/workspaceManager
 
 📄 `src/components/Editor/previewExtensions.ts`
   └── import svelte/store
   └── import @tauri-apps/api/core
   └── import ../../lib/stores
   └── import ../../lib/workspace/treeUtils
+  └── import ../../lib/utils/pathUtils
 
 📄 `src/components/Modals/ConflictDialog.svelte`
   └── import ../../lib/editor/diffUtils
@@ -543,6 +546,7 @@ A03_Obcowa/
 📄 `src/lib/workspace/treeUtils.ts`
   └── import @tauri-apps/api/core
   └── import ../tauri/generated
+  └── import ../utils/pathUtils
 
 📄 `src/lib/workspace/workspaceContext.ts`
   └── import svelte
@@ -657,8 +661,10 @@ A03_Obcowa/
 📄 `src-tauri/src/search_ops.rs`
   └── use/mod std::fs
   └── use/mod std::path::Path
-  └── use/mod std::collections::HashMap
+  └── use/mod std::collections::{HashMap, HashSet}
   └── use/mod serde::Serialize
+  └── use/mod tests {
+    use super::*
 
 📄 `src-tauri/src/task_ops.rs`
   └── use/mod serde::{Deserialize, Serialize}
@@ -709,7 +715,7 @@ A03_Obcowa/
   - `export function sanitizeHtml(rawHtml: string)`
   - `export interface ParseOptions`
   - `export async function parseMarkdown(content: string, tabPath: string, options: ParseOptions = {})`
-- `src/components/Editor/previewExtensions.test.ts` : 前後のコード明確化: src/features/previewExtensions/previewExtensions.test.ts
+- `src/components/Editor/previewExtensions.test.ts` : 責務: previewExtensions（プレビュー表示拡張・Wikiリンク解決）の単体テスト
 - `src/components/Editor/previewExtensions.ts` : プレビュー表示拡張機能（タスク切り替え、コードコピー、見出し折りたたみ）のロジックとDOM操作（描画・変換はしない）
   - `export const COPY_ICON_SVG`
   - `export const CHECK_ICON_SVG`
@@ -965,9 +971,10 @@ A03_Obcowa/
   - `export function getSortedNodes(nodes: any[], sortBy = 'name', sortOrder = 'asc')`
   - `export function groupNodesByCategory(nodes: any[], categoryOrder: string[] = [], sortBy = 'name', sortOrder = 'asc')`
   - `export async function refreshTree(nodes: VirtualNode[], workspaceNodes: VirtualNode[], parentSortBy?: string, parentSortOrder?: string)`
-  - `export function buildFilenameIndex(nodes: any[])`
-  - `export function searchFilesByName(nodes: any[], query: string)`
-  - `export function extractFilePaths(nodes: any[])`
+  - `export interface TreeNodeLike`
+  - `export function buildFilenameIndex(nodes: TreeNodeLike[])`
+  - `export function searchFilesByName(nodes: TreeNodeLike[], query: string)`
+  - `export function extractFilePaths(nodes: TreeNodeLike[])`
 - `src/lib/workspace/workspaceContext.ts` : 責務: workspaceActions Context の識別キー・型契約・型安全な set/get ヘルパーを一元管理する
   - `export interface NodeLike`
   - `export type TreeVirtualNode`

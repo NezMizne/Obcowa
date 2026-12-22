@@ -42,6 +42,10 @@ export async function loadEmbedsInDom(container: HTMLElement, currentFilePath: s
             if (exactMatches.length === 1) {
                 const node = exactMatches[0];
                 const filePath = node.path || node.original_path;
+                if (!filePath) {
+                    placeholder.innerHTML = `<div class="obsidian-embed-error">ファイルが見つかりません: ${targetName}</div>`;
+                    continue;
+                }
 
                 // 循環参照チェック
                 if (newStack.includes(filePath)) {

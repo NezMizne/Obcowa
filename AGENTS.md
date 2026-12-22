@@ -45,6 +45,9 @@ docs/03_instructions.md
 
 ### 提示するコマンド一覧（Windows PowerShell）
 （※ 実行ポリシーにより `npx` / `npm` がブロックされる環境では、`npx.cmd` / `npm.cmd` を使用してください）
+（※ PowerShell 5.1 でパイプ出力が Shift_JIS 誤認により文字化けするのを防ぐため、提示時は先頭に UTF-8 設定・ANSIカラー抑止（`NO_COLOR=1`）・`tmp` 作成を含めること）
+- 共通の前処理（提示コマンドの先頭に付与）:
+  `chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; $env:NO_COLOR = "1"; New-Item -ItemType Directory -Force tmp | Out-Null`
 - フロントエンド単体テスト:
   `npx.cmd vitest run 2>&1 | Out-File -Encoding utf8 tmp/verify.log`
   （※ `vitest` 単体だと監視モードで止まるため必ず `run` を付けること）
@@ -54,5 +57,9 @@ docs/03_instructions.md
 - バックエンド（Rust）ビルド・単体テスト（`src-tauri/` を変更した場合）:
   `cargo test --manifest-path src-tauri/Cargo.toml 2>&1 | Out-File -Encoding utf8 tmp/verify.log`
   （※ `.githooks/_pre-push` と同等の検証。コンパイルチェックのみの場合は `cargo check --manifest-path src-tauri/Cargo.toml`）
-- フロントエンド一括実行する場合:
-  `npx.cmd vitest run 2>&1 | Out-File -Encoding utf8 tmp/verify.log; npm.cmd run check 2>&1 | Out-File -Encoding utf8 -Append tmp/verify.log`
+- フロントエンド一括実行する場合（そのままコピペ可能な提示形式の例）:
+  ```powershell
+  chcp 65001 | Out-Null; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; $env:NO_COLOR = "1"; New-Item -ItemType Directory -Force tmp | Out-Null
+  npx.cmd vitest run 2>&1 | Out-File -Encoding utf8 tmp/verify.log
+  npm.cmd run check 2>&1 | Out-File -Encoding utf8 -Append tmp/verify.log
+  ```
