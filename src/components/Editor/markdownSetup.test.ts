@@ -65,6 +65,26 @@ describe('markdownSetup パイプラインと DOMPurify サニタイズ', () => 
         expect(removeFrontmatter(md)).toBe('本文');
     });
 
+    it('フロントマタープロパティ内のWikiリンクが .obsidian-wiki-link へ変換され危険なHTMLはエスケープされる', async () => {
+        const md = [
+            '---',
+            'related: "[[TargetNote|表示名]]"',
+            'links:',
+            '  - "[[SubNote#見出し]]"',
+            'xss: "<img src=x onerror=alert(1)>"',
+            '---',
+            '本文',
+        ].join('\n');
+        const html = await renderSafeHtml(md, { showProperties: true });
+        expect(html).toContain('class="obsidian-wiki-link"');
+        expect(html).toContain('data-wiki-target="TargetNote"');
+        expect(html).toContain('>表示名</a>');
+        expect(html).toContain('data-wiki-target="SubNote"');
+        expect(html).toContain('>SubNote#見出し</a>');
+        expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+        expect(html).not.toContain('onerror="alert');
+    });
+
     it('ユーザー入力の生HTML・危険なイベントハンドラは無害化される', async () => {
         const html = await renderSafeHtml('<script>alert(1)</script><img src=x onerror="alert(2)">');
         const container = document.createElement('div');

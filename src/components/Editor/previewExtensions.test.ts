@@ -7,6 +7,9 @@ import {
   toggleTaskMarkdown,
   toggleHeadingCollapse,
   handleWikiLinkClick,
+  handleTagClick,
+  openWikiLinkTarget,
+  openTagSearch,
 } from './previewExtensions';
 import {
   workspacesStore,
@@ -186,5 +189,72 @@ describe('previewExtensions - handleWikiLinkClick', () => {
 
     expect(get(activeTabId)).toBe('tab-existing');
     expect(invoke).not.toHaveBeenCalledWith('read_file_content', expect.anything());
+  });
+});
+
+describe('previewExtensions - openWikiLinkTarget & openTagSearch', () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === 'read_file_content') return '# Linked Note';
+      if (cmd === 'load_workspaces') return [];
+      return undefined;
+    });
+
+    workspacesStore.set([]);
+    currentWorkspaceIndex.set(0);
+    openTabs.set([]);
+    activeTabId.set(null);
+    searchState.set({
+      query: '',
+      searchByFilename: false,
+      results: [],
+      hasSearched: false,
+      sortKey: 'updated',
+      sortOrder: 'desc',
+      autoRunSearch: false,
+    });
+  });
+
+  it('openWikiLinkTarget が見出し/ブロック付きターゲット文字列でも対象ノートを開けること', async () => {
+    const ws = createDefaultWorkspace({
+      id: 'ws-1',
+      name: 'Main',
+      nodes: [
+        { type: 'File', name: 'Memo.md', path: 'C:\\Vault\\Memo.md', created: 1, modified: 1 },
+      ],
+    });
+    workspacesStore.set([ws]);
+    currentWorkspaceIndex.set(0);
+
+    await openWikiLinkTarget('Memo#見出し');
+
+    const tabs = get(openTabs);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].path).toBe('C:\\Vault\\Memo.md');
+    expect(tabs[0].content).toBe('# Linked Note');
+  });
+
+  it('openTagSearch と handleTagClick がタグ検索タブを開き autoRunSearch を立てること', () => {
+    openTagSearch('#project/sub');
+
+    const tabs = get(openTabs);
+    expect(tabs.some((t) => t.path === '__SEARCH__')).toBe(true);
+    expect(get(searchState)).toMatchObject({
+      query: '#project/sub',
+      searchByFilename: false,
+      hasSearched: false,
+      autoRunSearch: true,
+    });
+
+    const tagEl = document.createElement('span');
+    tagEl.setAttribute('data-tag', 'work');
+    handleTagClick(tagEl);
+
+    expect(get(searchState)).toMatchObject({
+      query: '#work',
+      searchByFilename: false,
+      autoRunSearch: true,
+    });
   });
 });

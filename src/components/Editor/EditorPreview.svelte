@@ -3,7 +3,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { tick, createEventDispatcher, onDestroy } from 'svelte';
   import { get } from 'svelte/store';
-  import { editorFont, workspacesStore, currentWorkspaceIndex } from '../../lib/stores';
+  import { editorFont, workspacesStore, currentWorkspaceIndex, type TabData } from '../../lib/stores';
   import { loadImagesInDom } from '../../lib/editor/imageViewer';
   import { loadEmbedsInDom } from '../../lib/editor/embedViewer';
   import { loadMermaidInDom } from '../../lib/editor/mermaidViewer';
@@ -11,17 +11,36 @@
   import { FileQuestion } from 'lucide-svelte';
   import { toggleTaskMarkdown, copyCodeBlock, toggleHeadingCollapse, toggleCalloutCollapse, handleWikiLinkClick, handleTagClick, COPY_ICON_SVG, CHECK_ICON_SVG } from './previewExtensions';
   import { mountWidgets, unmountAllWidgets } from '../../features/Dashboard/DashboardManager';
-  import { parseMarkdown, sanitizeHtml } from './markdownSetup';
+  import { parseMarkdown, sanitizeHtml, removeFrontmatter } from './markdownSetup';
+  import PropertiesPanel from './PropertiesPanel.svelte';
   import DOMPurify from 'dompurify'; // .txt用のシンプルなサニタイズ用に残す
   import { isSpecialPath } from '../../lib/utils/pathUtils';
 
   const dispatch = createEventDispatcher();
 
-  export let activeTab: any;
+  export let activeTab: TabData;
   export let scrollContainer: HTMLDivElement | undefined = undefined;
 
   let fileExists = true;
   let renderedHtml = '';
+
+  let lastRenderedTabId: string | null = null;
+  let lastRenderedPath: string | null = null;
+  let lastRenderedBody: string | null = null;
+  let lastRenderedIsTxt: boolean | null = null;
+  let lastRenderedIsDashboard: boolean | null = null;
+  let renderRequestSeq = 0;
+
+  $: currentWorkspace = $workspacesStore[$currentWorkspaceIndex];
+  $: showProperties = currentWorkspace?.show_properties ?? false;
+  $: isNormalMarkdown = Boolean(
+      activeTab &&
+      fileExists &&
+      !activeTab.isDashboard &&
+      !isSpecialPath(activeTab.path) &&
+      !(activeTab.path && activeTab.path.toLowerCase().endsWith('.txt'))
+  );
+  $: showPropertiesPanel = showProperties && isNormalMarkdown;
 
   $: if (activeTab) {
       checkAndRender(activeTab);
@@ -39,29 +58,58 @@
       });
   }
 
-  async function checkAndRender(tab: any) {
+  function getComparableBody(tab: TabData, isTxt: boolean): string {
+      const content = tab.content ?? '';
+      if (isTxt) return content;
+      return removeFrontmatter(content).replace(/^(?:\r?\n)+/, '');
+  }
+
+  async function checkAndRender(tab: TabData) {
+      const tabPath = tab.path ?? '';
+      const isTxt = Boolean(tabPath && tabPath.toLowerCase().endsWith('.txt'));
+      const isDashboard = Boolean(tab.isDashboard);
+      const comparableBody = getComparableBody(tab, isTxt);
+
+      const isSameTab =
+          lastRenderedTabId === tab.id &&
+          lastRenderedPath === tabPath &&
+          lastRenderedIsTxt === isTxt &&
+          lastRenderedIsDashboard === isDashboard;
+
+      // プロパティのみ変更された場合（本文が前回描画と同一かつ同一タブ）は本文の再パース・再読込をスキップ
+      if (isSameTab && fileExists && lastRenderedBody === comparableBody) {
+          return;
+      }
+
+      const reqSeq = ++renderRequestSeq;
       unmountAllWidgets();
 
       if (tab.path && !isSpecialPath(tab.path)) {
-            fileExists = await invoke('check_file_exists', { path: tab.path });
+            fileExists = await invoke<boolean>('check_file_exists', { path: tab.path });
       } else {
           fileExists = true;
       }
+      if (reqSeq !== renderRequestSeq) return;
 
       if (fileExists) {
-          if (tab.path && tab.path.endsWith('.txt')) {
+          if (isTxt) {
               const safeText = tab.content.replace(/</g, "&lt;").replace(/>/g, "&gt;");
               renderedHtml = DOMPurify.sanitize(safeText.replace(/\n/g, '<br>'));
           } else {
-
-              // ★変更: markdownSetup に切り出した純粋関数を呼び出すだけ！
-              const currentWs = get(workspacesStore)[get(currentWorkspaceIndex)];
-              const showProps = currentWs?.show_properties ?? false;
-              const rawHtml = await parseMarkdown(tab.content, tab.path || '', { showProperties: showProps });
+              // プロパティカードは PropertiesPanel.svelte で描画するため、本文側には出力しない
+              const rawHtml = await parseMarkdown(tab.content, tab.path || '', { showProperties: false });
+              if (reqSeq !== renderRequestSeq) return;
               renderedHtml = sanitizeHtml(rawHtml);
           }
+
+          lastRenderedTabId = tab.id;
+          lastRenderedPath = tabPath;
+          lastRenderedBody = comparableBody;
+          lastRenderedIsTxt = isTxt;
+          lastRenderedIsDashboard = isDashboard;
           
           await tick(); 
+          if (reqSeq !== renderRequestSeq) return;
           
           if (scrollContainer) {
               const currentWs = get(workspacesStore)[get(currentWorkspaceIndex)];
@@ -78,7 +126,20 @@
               mountWidgets(scrollContainer);
           }
           dispatch('renderComplete'); 
+      } else {
+          lastRenderedTabId = null;
+          lastRenderedPath = null;
+          lastRenderedBody = null;
+          lastRenderedIsTxt = null;
+          lastRenderedIsDashboard = null;
       }
+  }
+
+  function handlePropertiesChange(event: CustomEvent<{ content: string }>) {
+      if (!activeTab) return;
+      const updatedContent = event.detail.content;
+      activeTab.content = updatedContent;
+      dispatch('contentChange', { path: activeTab.path, content: updatedContent });
   }
 
   async function handlePreviewClick(event: MouseEvent) {
@@ -170,6 +231,11 @@
   </div>
 {:else}
   <div class="flex-1 overflow-y-auto p-6" bind:this={scrollContainer} style="font-family: var(--editor-font, {$editorFont});">
+      {#if showPropertiesPanel}
+          {#key `${activeTab.id}:${activeTab.path}`}
+              <PropertiesPanel content={activeTab.content} visible={showPropertiesPanel} on:change={handlePropertiesChange} />
+          {/key}
+      {/if}
       <!-- svelte-ignore a11y-click-events-have-key-events -->
       <!-- svelte-ignore a11y-no-static-element-interactions -->
       <div class="prose max-w-none select-text cursor-text editor-preview" style="color: var(--text-color);" on:click={handlePreviewClick}>

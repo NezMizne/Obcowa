@@ -3,6 +3,7 @@
 import DOMPurify from 'dompurify';
 import { COPY_ICON_SVG } from './previewExtensions';
 import { parseDataviewQuery } from '../../lib/utils/queryParser';
+import { parseFrontmatterProperties, parsePropertyWikiLinks } from '../../lib/editor/frontmatterUtils';
 
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -503,66 +504,64 @@ function rehypeTaskLists() {
 // 折りたたみ用の矢印アイコン (下向きChevron)
 const CHEVRON_DOWN_SVG = `<svg class="properties-toggle-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
 
+function escapeHtml(str: string): string {
+    return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function renderPropertyValueTokensHtml(value: string): string {
+    const tokens = parsePropertyWikiLinks(value);
+    if (tokens.length === 0) return '';
+    return tokens
+        .map((token) => {
+            if (token.type === 'wikilink') {
+                return `<a href="#" class="obsidian-wiki-link" data-wiki-target="${escapeHtml(token.target)}">${escapeHtml(token.display)}</a>`;
+            }
+            return escapeHtml(token.text);
+        })
+        .join('');
+}
+
 /**
  * フロントマターを解析し、Obsidian風のプロパティカードHTMLを生成する
  */
 function renderPropertiesCard(yamlText: string): string {
+    const properties = parseFrontmatterProperties(yamlText);
+    let rowsHtml = '';
 
-    const lines = yamlText.split('\n');
-    const properties: { key: string; values: string[] }[] = [];
-    let currentProp: { key: string; values: string[] } | null = null;
-
-    for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line) continue;
-
-        // YAMLの複数行リスト（- タグ名）の処理
-        if (line.startsWith('-')) {
-            const val = line.replace(/^-\s*/, '').trim();
-            if (currentProp) {
-                currentProp.values.push(val);
-            }
+    for (const prop of properties) {
+        if (prop.type === 'raw' && !prop.key) {
             continue;
         }
 
-        const colonIndex = line.indexOf(':');
-        if (colonIndex !== -1) {
-            const key = line.slice(0, colonIndex).trim();
-
-            const rest = line.slice(colonIndex + 1).trim();
-            currentProp = { key, values: [] };
-            properties.push(currentProp);
-
-            if (rest) {
-                // [tag1, tag2] のようなインライン配列
-                if (rest.startsWith('[') && rest.endsWith(']')) {
-                    const items = rest.slice(1, -1).split(',').map(s => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
-                    currentProp.values.push(...items);
-                } else {
-                    currentProp.values.push(rest.replace(/^['"]|['"]$/g, ''));
-                }
-            }
-        }
-    }
-
-    let rowsHtml = '';
-    for (const prop of properties) {
-        const isTag = prop.key.toLowerCase() === 'tags' || prop.key.toLowerCase() === 'tag';
         let valuesHtml = '';
 
-        if (isTag) {
+        if (prop.type === 'tags') {
             // タグは # を付けたバッジにする
-            valuesHtml = prop.values.map(v => {
-                const tagText = v.startsWith('#') ? v : `#${v}`;
-                return `<span class="obsidian-property-tag" data-tag="${v}">${tagText}</span>`;
+            valuesHtml = prop.items.map(v => {
+                const clean = v.replace(/^#/, '');
+                const tagText = `#${clean}`;
+                return `<span class="obsidian-property-tag" data-tag="${escapeHtml(clean)}">${escapeHtml(tagText)}</span>`;
             }).join('');
+        } else if (prop.type === 'list') {
+            valuesHtml = prop.items
+                .map(v => `<span class="obsidian-property-text">${renderPropertyValueTokensHtml(v)}</span>`)
+                .join(', ');
+        } else if (prop.type === 'raw') {
+            valuesHtml = `<span class="obsidian-property-text">${escapeHtml(prop.rawText ?? prop.value)}</span>`;
         } else {
-            valuesHtml = prop.values.map(v => `<span class="obsidian-property-text">${v}</span>`).join(', ');
+            valuesHtml = prop.value !== ''
+                ? `<span class="obsidian-property-text">${renderPropertyValueTokensHtml(prop.value)}</span>`
+                : '';
         }
 
         rowsHtml += `
         <div class="obsidian-property-row">
-            <div class="obsidian-property-key">${prop.key}</div>
+            <div class="obsidian-property-key">${escapeHtml(prop.key)}</div>
             <div class="obsidian-property-value">${valuesHtml}</div>
         </div>`;
     }

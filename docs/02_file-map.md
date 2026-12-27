@@ -37,6 +37,7 @@ A03_Obcowa/
 │   │   │   ├── EditorHeader.svelte
 │   │   │   ├── EditorPreview.svelte
 │   │   │   ├── EditorSearch.svelte
+│   │   │   ├── PropertiesPanel.svelte
 │   │   │   ├── TabBar.svelte
 │   │   │   ├── markdownSetup.test.ts
 │   │   │   ├── markdownSetup.ts
@@ -88,6 +89,8 @@ A03_Obcowa/
 │   │   │   ├── embedViewer.ts
 │   │   │   ├── fileManager.test.ts
 │   │   │   ├── fileManager.ts
+│   │   │   ├── frontmatterUtils.test.ts
+│   │   │   ├── frontmatterUtils.ts
 │   │   │   ├── imageViewer.test.ts
 │   │   │   ├── imageViewer.ts
 │   │   │   ├── mermaidViewer.ts
@@ -229,6 +232,7 @@ A03_Obcowa/
   └── import ./previewExtensions
   └── import ../../features/Dashboard/DashboardManager
   └── import ./markdownSetup
+  └── import ./PropertiesPanel.svelte
   └── import dompurify
   └── import ../../lib/utils/pathUtils
 
@@ -239,6 +243,13 @@ A03_Obcowa/
   └── import lucide-svelte
   └── import ../../features/Search/SearchSortControl.svelte
   └── import ../../lib/utils/searchUtils
+
+📄 `src/components/Editor/PropertiesPanel.svelte`
+  └── import svelte
+  └── import lucide-svelte
+  └── import ./previewExtensions
+  └── import ../../lib/stores
+  └── import ../../lib/workspace/treeUtils
 
 📄 `src/components/Editor/TabBar.svelte`
   └── import ../../lib/stores
@@ -259,6 +270,7 @@ A03_Obcowa/
   └── import dompurify
   └── import ./previewExtensions
   └── import ../../lib/utils/queryParser
+  └── import ../../lib/editor/frontmatterUtils
   └── import unified
   └── import remark-parse
   └── import remark-gfm
@@ -471,6 +483,9 @@ A03_Obcowa/
 📄 `src/lib/editor/fileManager.ts`
   └── import @tauri-apps/api/core
   └── import ../stores
+
+📄 `src/lib/editor/frontmatterUtils.test.ts`
+  └── import vitest
 
 📄 `src/lib/editor/imageViewer.test.ts`
   └── import vitest
@@ -706,6 +721,9 @@ A03_Obcowa/
   - `export let scrollContainer`
   - `export function scrollToHeading(headingIndex: number)`
 - `src/components/Editor/EditorSearch.svelte` : 検索機能と結果表示
+- `src/components/Editor/PropertiesPanel.svelte` : 責務: ビューモード上でフロントマターのプロパティをObsidian風に表示・編集・追加・削除するコンポーネント
+  - `export let content`
+  - `export let visible`
 - `src/components/Editor/TabBar.svelte` : --- START OF src/components/Editor/TabBar.svelte ---
   - `export let handleTabClick`
   - `export let handleTabClose`
@@ -723,7 +741,9 @@ A03_Obcowa/
   - `export async function copyCodeBlock(buttonEl: HTMLElement)`
   - `export function toggleHeadingCollapse(headingEl: HTMLElement)`
   - `export function toggleCalloutCollapse(titleEl: HTMLElement)`
+  - `export async function openWikiLinkTarget(targetName: string)`
   - `export async function handleWikiLinkClick(targetEl: HTMLElement)`
+  - `export function openTagSearch(tagName: string)`
   - `export function handleTagClick(targetEl: HTMLElement)`
 
 ### src/components/Modals/
@@ -850,6 +870,17 @@ A03_Obcowa/
 - `src/lib/editor/fileManager.ts` : 責務: SvelteからRust(Tauri)へのファイル保存リクエストを直列化（キュー管理）し、競合を防ぐ
   - `export function requestSaveFile(path: string, content: string, lastModified: number, force: boolean)`
   - `export async function saveAndUpdateTab(path: string, content: string, lastModified: number, force: boolean)`
+- `src/lib/editor/frontmatterUtils.test.ts` : 責務: frontmatterUtils.ts の分離・パース・シリアライズ・更新・Wikiリンク解析の網羅的単体テスト
+- `src/lib/editor/frontmatterUtils.ts` : フロントマター（YAML）の分離・パース・シリアライズ・書き換え・Wikiリンク解析を行う純粋関数群
+  - `export type PropertyType`
+  - `export interface FrontmatterProperty`
+  - `export interface SplitFrontmatterResult`
+  - `export type PropertyValueToken`
+  - `export function splitFrontmatter(content: string)`
+  - `export function parseFrontmatterProperties(yamlText: string)`
+  - `export function serializeFrontmatterProperties(properties: FrontmatterProperty[])`
+  - `export function updateFrontmatterInContent(content: string, properties: FrontmatterProperty[])`
+  - `export function parsePropertyWikiLinks(value: string)`
 - `src/lib/editor/imageViewer.test.ts` : 責務: imageViewer.ts（DOM上の画像プレースホルダー検出・読込・キャッシュ）の単体テスト
 - `src/lib/editor/imageViewer.ts` : プレビュー内の画像プレースホルダーを検出し、ローカル画像の検索・バイナリ読込・Blobキャッシュと表示反映を行う
   - `export async function loadImagesInDom(container: HTMLElement, activeTabPath: string, imageFolders: string[] = [])`

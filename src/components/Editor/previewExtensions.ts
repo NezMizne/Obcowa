@@ -129,11 +129,11 @@ export function toggleCalloutCollapse(titleEl: HTMLElement): void {
 }
 
 /**
- * Wikiリンクがクリックされた時の処理
+ * Wikiリンクのターゲット文字列からワークスペース内のファイルを解決して開く（見つからない・重複時は検索タブへ遷移）
  */
-export async function handleWikiLinkClick(targetEl: HTMLElement) {
-    const targetName = targetEl.getAttribute('data-wiki-target');
-    if (!targetName) return;
+export async function openWikiLinkTarget(targetName: string): Promise<void> {
+    const cleanTarget = targetName.replace(/[#\^].*$/, '').trim();
+    if (!cleanTarget) return;
 
     // ライブラリを含むワークスペースの全ノードを取得
     const wsList = get(workspacesStore);
@@ -143,8 +143,8 @@ export async function handleWikiLinkClick(targetEl: HTMLElement) {
     try {
         // 1. Rustへの送信をやめ、フロント側の辞書で完全一致を O(1) で探す
         const index = buildFilenameIndex(targetNodes);
-        const exactMatches = index.get(targetName.trim().toLowerCase()) || [];
-        
+        const exactMatches = index.get(cleanTarget.toLowerCase()) || [];
+
         console.log(`[WikiLink] exact matches: ${exactMatches.length}`);
 
         if (exactMatches.length === 1) {
@@ -152,34 +152,33 @@ export async function handleWikiLinkClick(targetEl: HTMLElement) {
             const node = exactMatches[0];
             const filePath = node.path || node.original_path;
             if (!filePath) return;
-            
+
             // すでに開いているタブがあればそこに切り替える
             const tabs = get(openTabs);
             const existingTab = tabs.find(t => isSamePath(t.path, filePath));
-            
+
             if (existingTab) {
                 switchTab(existingTab.id);
             } else {
                 // 文字列として直接受け取る
                 const contentStr: string = await invoke('read_file_content', { path: filePath });
-                
+
                 // ワークスペース設定（新規タブで開くか）を取得
                 const currentWs = wsList[wsIndex];
                 if (currentWs?.open_in_new_tab) {
-                    openFileInNewTab(filePath, node.name || targetName, contentStr);
+                    openFileInNewTab(filePath, node.name || cleanTarget, contentStr);
                 } else {
-                    openFileInCurrentTab(filePath, node.name || targetName, contentStr);
+                    openFileInCurrentTab(filePath, node.name || cleanTarget, contentStr);
                 }
             }
-
         } else {
             // 0件、または2件以上の完全一致があった場合は、部分一致検索をJSで行って検索タブに渡す
-            const searchResults = searchFilesByName(targetNodes, targetName);
-            
+            const searchResults = searchFilesByName(targetNodes, cleanTarget);
+
             openSearchTab();
             searchState.update(state => ({
                 ...state,
-                query: targetName,
+                query: cleanTarget,
                 searchByFilename: true,
                 results: searchResults, // すでに検索した結果をストアに直接渡す！
                 hasSearched: true       // 検索済みフラグを立てて結果を表示させる！
@@ -191,18 +190,36 @@ export async function handleWikiLinkClick(targetEl: HTMLElement) {
 }
 
 /**
- * タグがクリックされた時の処理
+ * Wikiリンクがクリックされた時の処理
  */
-export function handleTagClick(targetEl: HTMLElement) {
-    const tagName = targetEl.getAttribute('data-tag');
-    if (!tagName) return;
+export async function handleWikiLinkClick(targetEl: HTMLElement): Promise<void> {
+    const targetName = targetEl.getAttribute('data-wiki-target');
+    if (!targetName) return;
+    await openWikiLinkTarget(targetName);
+}
+
+/**
+ * タグ名を指定してタグ検索タブを開き自動検索をトリガーする
+ */
+export function openTagSearch(tagName: string): void {
+    const cleanTag = tagName.trim().replace(/^#/, '');
+    if (!cleanTag) return;
 
     openSearchTab();
     searchState.update(state => ({
         ...state,
-        query: `#${tagName}`,
+        query: `#${cleanTag}`,
         searchByFilename: false, // タグは本文中に含まれるためファイル名検索をオフにする
         hasSearched: false,
         autoRunSearch: true // 検索機能側でこのフラグを検知して自動検索を走らせるための目印
     }));
+}
+
+/**
+ * タグがクリックされた時の処理
+ */
+export function handleTagClick(targetEl: HTMLElement): void {
+    const tagName = targetEl.getAttribute('data-tag');
+    if (!tagName) return;
+    openTagSearch(tagName);
 }
