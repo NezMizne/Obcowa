@@ -892,9 +892,10 @@
 
 <style>
   .prop-card {
-    border: 1px solid color-mix(in srgb, var(--text-color) 12%, transparent);
-    background-color: color-mix(in srgb, var(--menu-bg) 45%, var(--bg-color));
-    border-radius: 6px;
+    border-bottom: 1px solid color-mix(in srgb, var(--text-color) 12%, transparent);
+/*    background-color: color-mix(in srgb, var(--menu-bg) 45%, var(--bg-color));*/
+    background-color: var(--bg-color);
+/*    border-radius: 6px;*/
     margin-bottom: 1.25rem;
     font-size: 0.875rem;
     color: var(--text-color);
