@@ -112,6 +112,7 @@ A03_Obcowa/
 │   │   ├── utils
 │   │   │   ├── pathUtils.test.ts
 │   │   │   ├── pathUtils.ts
+│   │   │   ├── queryParser.test.ts
 │   │   │   ├── queryParser.ts
 │   │   │   ├── searchUtils.ts
 │   │   │   ├── tagUtils.test.ts
@@ -131,8 +132,10 @@ A03_Obcowa/
 │   │   ├── +layout.svelte
 │   │   ├── +layout.ts
 │   │   └── +page.svelte
-│   └── test
-│       └── setup.ts
+│   ├── test
+│   │   └── setup.ts
+│   └── types
+│       └── moo.d.ts
 ├── src-tauri
 │   ├── .gitignore
 │   ├── 2
@@ -543,6 +546,10 @@ A03_Obcowa/
 
 📄 `src/lib/utils/pathUtils.test.ts`
   └── import vitest
+
+📄 `src/lib/utils/queryParser.test.ts`
+  └── import vitest
+  └── import ./queryParser
 
 📄 `src/lib/utils/queryParser.ts`
   └── import moo
@@ -980,6 +987,7 @@ A03_Obcowa/
   - `export function buildDashboardTabId(workspaceId: string)`
   - `export function normalizePath(path: string | undefined | null)`
   - `export function isSamePath(a: string | undefined | null, b: string | undefined | null)`
+- `src/lib/utils/queryParser.test.ts` : queryParser.ts（Dataview風検索クエリパーサー）の単体テスト
 - `src/lib/utils/queryParser.ts` : mooを用いてDataview風構文を安全にパースする
   - `export function parseDataviewQuery(rawQuery: string)`
 - `src/lib/utils/searchUtils.ts` : 検索結果配列を副作用なく並び替える純粋関数
@@ -1055,6 +1063,25 @@ A03_Obcowa/
 
 ### src/test/
 - `src/test/setup.ts` : 責務: Vitest全テスト共通のセットアップ（Tauri IPC/Event APIのデフォルトモック定義）
+
+### src/types/
+- `src/types/moo.d.ts` : moo ライブラリの TypeScript アンビエント型定義（node_modules/moo/moo.js 準拠）
+  - `export interface Token`
+  - `export interface LexerState`
+  - `export interface ErrorRule`
+  - `export interface FallbackRule`
+  - `export interface Rule`
+  - `export type RuleValue`
+  - `export interface RulesObject`
+  - `export interface ArrayRule`
+  - `export interface IncludeRule`
+  - `export type Rules`
+  - `export interface Lexer`
+  - `export function compile(rules: Rules)`
+  - `export function states(states: Record<string, Rules>, start?: string)`
+  - `export const error`
+  - `export const fallback`
+  - `export function keywords(map: Record<string, string | string[]>)`
 
 ### src-tauri/
 - `src-tauri/build.rs` : （説明未記載）
