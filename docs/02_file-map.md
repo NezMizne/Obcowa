@@ -38,6 +38,7 @@ A03_Obcowa/
 │   │   │   ├── EditorPreview.svelte
 │   │   │   ├── EditorSearch.svelte
 │   │   │   ├── PropertiesPanel.svelte
+│   │   │   ├── PropertiesPanel.test.ts
 │   │   │   ├── TabBar.svelte
 │   │   │   ├── markdownSetup.test.ts
 │   │   │   ├── markdownSetup.ts
@@ -249,10 +250,17 @@ A03_Obcowa/
 
 📄 `src/components/Editor/PropertiesPanel.svelte`
   └── import svelte
-  └── import lucide-svelte
+  └── import svelte
   └── import ./previewExtensions
   └── import ../../lib/stores
   └── import ../../lib/workspace/treeUtils
+
+📄 `src/components/Editor/PropertiesPanel.test.ts`
+  └── import vitest
+  └── import @testing-library/svelte
+  └── import ./PropertiesPanel.svelte
+  └── import ../../lib/stores
+  └── import ../../lib/workspace/workspaceManager
 
 📄 `src/components/Editor/TabBar.svelte`
   └── import ../../lib/stores
@@ -731,6 +739,7 @@ A03_Obcowa/
 - `src/components/Editor/PropertiesPanel.svelte` : 責務: ビューモード上でフロントマターのプロパティをObsidian風に表示・編集・追加・削除するコンポーネント
   - `export let content`
   - `export let visible`
+- `src/components/Editor/PropertiesPanel.test.ts` : 責務: PropertiesPanel.svelte（Obsidian風左アイコン・属性メニュー・削除・領域拡張）の単体テスト
 - `src/components/Editor/TabBar.svelte` : --- START OF src/components/Editor/TabBar.svelte ---
   - `export let handleTabClick`
   - `export let handleTabClose`

@@ -1,7 +1,22 @@
 <!-- 責務: ビューモード上でフロントマターのプロパティをObsidian風に表示・編集・追加・削除するコンポーネント -->
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
-  import { ChevronDown, ChevronRight, Plus, X, Trash2 } from 'lucide-svelte';
+  import type { ComponentType } from 'svelte';
+  import {
+    ChevronDown,
+    ChevronRight,
+    Plus,
+    X,
+    Trash2,
+    TextAlignStart,
+    List,
+    Tags,
+    SquareCheck,
+    Binary,
+    Calendar,
+    FileCode,
+    Check,
+  } from 'lucide-svelte';
   import {
     splitFrontmatter,
     parseFrontmatterProperties,
@@ -56,6 +71,95 @@
   // タグ・リスト追加用の入力欄
   let newTagInputs: Record<number, string> = {};
   let newListInputs: Record<number, string> = {};
+
+  // 左アイコンクリックメニュー状態
+  let openMenuIndex: number | null = null;
+  let openMenuUpward = false;
+
+  const EDITABLE_PROPERTY_TYPES: Array<{ type: PropertyType; label: string; icon: ComponentType }> = [
+    { type: 'text', label: 'テキスト', icon: TextAlignStart },
+    { type: 'list', label: 'リスト', icon: List },
+    { type: 'boolean', label: '真偽', icon: SquareCheck },
+    { type: 'number', label: '数値', icon: Binary },
+    { type: 'date', label: '日付', icon: Calendar },
+  ];
+
+  function getPropertyTypeIcon(type: PropertyType): ComponentType {
+    switch (type) {
+      case 'list':
+        return List;
+      case 'tags':
+        return Tags;
+      case 'boolean':
+        return SquareCheck;
+      case 'number':
+        return Binary;
+      case 'date':
+        return Calendar;
+      case 'raw':
+        return FileCode;
+      case 'text':
+      default:
+        return TextAlignStart;
+    }
+  }
+
+  function getPropertyTypeLabel(type: PropertyType): string {
+    switch (type) {
+      case 'list':
+        return 'リスト';
+      case 'tags':
+        return 'タグ';
+      case 'boolean':
+        return '真偽';
+      case 'number':
+        return '数値';
+      case 'date':
+        return '日付';
+      case 'raw':
+        return '未対応形式';
+      case 'text':
+      default:
+        return 'テキスト';
+    }
+  }
+
+  function closePropertyMenu() {
+    openMenuIndex = null;
+    openMenuUpward = false;
+  }
+
+  function handleWindowClick(event: MouseEvent) {
+    if (openMenuIndex === null) return;
+    const target = event.target as HTMLElement | null;
+    if (target && target.closest('.prop-type-anchor')) return;
+    closePropertyMenu();
+  }
+
+  function togglePropertyMenu(propIndex: number, event: MouseEvent) {
+    if (openMenuIndex === propIndex) {
+      closePropertyMenu();
+      return;
+    }
+    closeSuggest();
+    const triggerEl = event.currentTarget as HTMLElement | null;
+    if (triggerEl && typeof window !== 'undefined') {
+      const rect = triggerEl.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      openMenuUpward = spaceBelow < 240 && rect.top > spaceBelow;
+    } else {
+      openMenuUpward = false;
+    }
+    openMenuIndex = propIndex;
+  }
+
+  function handleWindowKeyDown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && openMenuIndex !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      closePropertyMenu();
+    }
+  }
 
   // Wikiリンク [[ サジェスト状態
   let suggestContext: SuggestContext | null = null;
@@ -206,6 +310,7 @@
   }
 
   function openAddPropertyRow() {
+    closePropertyMenu();
     isCollapsed = false;
     isAddingProperty = true;
     newPropKey = '';
@@ -254,6 +359,7 @@
 
   function deleteProperty(propIndex: number) {
     closeSuggest();
+    closePropertyMenu();
     if (editingKeyIndex === propIndex) editingKeyIndex = null;
     if (editingValueIndex === propIndex) editingValueIndex = null;
     if (editingListTarget?.propIndex === propIndex) editingListTarget = null;
@@ -262,6 +368,7 @@
   }
 
   function startEditKey(propIndex: number, currentKey: string) {
+    closePropertyMenu();
     editingKeyIndex = propIndex;
     editingKeyDraft = currentKey;
     keyError = '';
@@ -303,6 +410,7 @@
 
   function changePropertyType(propIndex: number, nextType: PropertyType) {
     closeSuggest();
+    closePropertyMenu();
     const target = properties[propIndex];
     if (!target || target.type === 'raw') return;
 
@@ -370,6 +478,7 @@
   }
 
   function startEditListItem(propIndex: number, itemIndex: number, value: string) {
+    closePropertyMenu();
     editingListTarget = { propIndex, itemIndex };
     editingListDraft = value;
     closeSuggest();
@@ -419,6 +528,7 @@
   }
 
   function startEditValue(propIndex: number, currentValue: string) {
+    closePropertyMenu();
     editingValueIndex = propIndex;
     editingValueDraft = currentValue;
     closeSuggest();
@@ -445,11 +555,6 @@
     return val === '' || /^\d{4}-\d{2}-\d{2}$/.test(val.trim());
   }
 
-  function handleTypeSelectChange(propIndex: number, event: Event) {
-    const select = event.currentTarget as HTMLSelectElement;
-    changePropertyType(propIndex, select.value as PropertyType);
-  }
-
   function handleCompositionStart() {
     isComposing = true;
   }
@@ -459,13 +564,18 @@
   }
 </script>
 
+<svelte:window on:click={handleWindowClick} on:keydown={handleWindowKeyDown} />
+
 {#if visible}
   <div class="prop-card" class:is-collapsed={isCollapsed}>
     <div class="prop-header">
       <button
         type="button"
         class="prop-header-toggle"
-        on:click={() => (isCollapsed = !isCollapsed)}
+        on:click={() => {
+          isCollapsed = !isCollapsed;
+          if (isCollapsed) closePropertyMenu();
+        }}
         title={isCollapsed ? 'プロパティを展開' : 'プロパティを折りたたむ'}
       >
         {#if isCollapsed}
@@ -495,6 +605,72 @@
         {#each visibleProperties as { prop, index } (index)}
           <div class="prop-row">
             <div class="prop-key-col">
+              <div class="prop-type-anchor">
+                <button
+                  type="button"
+                  class="prop-type-icon-btn"
+                  class:is-open={openMenuIndex === index}
+                  aria-label={`プロパティ「${prop.key}」の属性メニューを開く`}
+                  aria-haspopup="menu"
+                  aria-expanded={openMenuIndex === index}
+                  title={`属性: ${getPropertyTypeLabel(prop.type)}（クリックしてメニューを開く）`}
+                  on:click|stopPropagation={(e) => togglePropertyMenu(index, e)}
+                >
+                  <svelte:component this={getPropertyTypeIcon(prop.type)} size={14} />
+                </button>
+
+                {#if openMenuIndex === index}
+                  <div
+                    class="prop-type-menu"
+                    class:is-upward={openMenuUpward}
+                    role="menu"
+                    aria-label={`プロパティ「${prop.key}」のメニュー`}
+                  >
+                    {#if prop.type !== 'raw' && !isTagPropKey(prop.key)}
+                      <div class="prop-type-menu-heading">プロパティの種類</div>
+                      {#each EDITABLE_PROPERTY_TYPES as typeOption}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          class="prop-type-menu-item"
+                          class:is-active={prop.type === typeOption.type}
+                          on:click|stopPropagation={() => changePropertyType(index, typeOption.type)}
+                        >
+                          <span class="prop-type-menu-item-left">
+                            <svelte:component this={typeOption.icon} size={14} />
+                            <span>{typeOption.label}</span>
+                          </span>
+                          {#if prop.type === typeOption.type}
+                            <Check size={13} class="prop-type-menu-check" />
+                          {/if}
+                        </button>
+                      {/each}
+                    {:else}
+                      <div class="prop-type-menu-readonly">
+                        <svelte:component this={getPropertyTypeIcon(prop.type)} size={14} />
+                        <span>
+                          {prop.type === 'raw' ? '未対応形式（読み取り専用）' : 'タグ（種類は固定）'}
+                        </span>
+                      </div>
+                    {/if}
+
+                    <div class="prop-type-menu-divider" role="separator" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="prop-type-menu-item is-danger"
+                      on:click|stopPropagation={() => deleteProperty(index)}
+                    >
+                      <span class="prop-type-menu-item-left">
+                        <Trash2 size={14} />
+                        <span>プロパティを削除</span>
+                      </span>
+                    </button>
+                  </div>
+                {/if}
+              </div>
+
               {#if editingKeyIndex === index}
                 <div class="prop-key-edit-wrap">
                   <input
@@ -531,31 +707,6 @@
                   {prop.key}
                 </button>
               {/if}
-
-              <div class="prop-row-actions">
-                {#if prop.type !== 'raw' && !isTagPropKey(prop.key)}
-                  <select
-                    class="prop-type-select"
-                    value={prop.type}
-                    on:change={(e) => handleTypeSelectChange(index, e)}
-                    title="型を変更"
-                  >
-                    <option value="text">テキスト</option>
-                    <option value="list">リスト</option>
-                    <option value="boolean">真偽</option>
-                    <option value="number">数値</option>
-                    <option value="date">日付</option>
-                  </select>
-                {/if}
-                <button
-                  type="button"
-                  class="prop-delete-btn"
-                  on:click={() => deleteProperty(index)}
-                  title="プロパティを削除"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
             </div>
 
             <div class="prop-val-col">
@@ -844,29 +995,34 @@
         {#if isAddingProperty}
           <div class="prop-row prop-add-row">
             <div class="prop-key-col">
-              <input
-                type="text"
-                class="prop-input prop-key-input"
-                placeholder="プロパティ名（例: status, tags）"
-                bind:value={newPropKey}
-                use:focusOnMount
-                on:compositionstart={handleCompositionStart}
-                on:compositionend={handleCompositionEnd}
-                on:input={() => {
-                  addPropError = '';
-                  if (isTagPropKey(newPropKey)) newPropType = 'tags';
-                }}
-                on:keydown={(e) => {
-                  if (isComposing || e.isComposing) return;
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitAddProperty();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    cancelAddProperty();
-                  }
-                }}
-              />
+              <span class="prop-type-icon-static" aria-hidden="true">
+                <svelte:component this={getPropertyTypeIcon(newPropType)} size={14} />
+              </span>
+              <div class="prop-key-edit-wrap">
+                <input
+                  type="text"
+                  class="prop-input prop-key-input"
+                  placeholder="プロパティ名（例: status, tags）"
+                  bind:value={newPropKey}
+                  use:focusOnMount
+                  on:compositionstart={handleCompositionStart}
+                  on:compositionend={handleCompositionEnd}
+                  on:input={() => {
+                    addPropError = '';
+                    if (isTagPropKey(newPropKey)) newPropType = 'tags';
+                  }}
+                  on:keydown={(e) => {
+                    if (isComposing || e.isComposing) return;
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitAddProperty();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      cancelAddProperty();
+                    }
+                  }}
+                />
+              </div>
             </div>
             <div class="prop-val-col prop-add-controls">
               <select class="prop-type-select" bind:value={newPropType}>
@@ -976,13 +1132,129 @@
   }
 
   .prop-key-col {
-    width: 155px;
+    width: 180px;
+    max-width: 45%;
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 0.25rem;
     min-height: 1.65rem;
+  }
+
+  .prop-type-anchor {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .prop-type-icon-btn,
+  .prop-type-icon-static {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.4rem;
+    height: 1.4rem;
+    padding: 0;
+    border-radius: 4px;
+    color: color-mix(in srgb, var(--text-color) 62%, transparent);
+    flex-shrink: 0;
+  }
+
+  .prop-type-icon-btn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .prop-type-icon-btn:hover,
+  .prop-type-icon-btn.is-open {
+    background-color: var(--active-highlight-bg);
+    color: var(--text-color);
+  }
+
+  .prop-type-menu {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    z-index: 40;
+    min-width: 176px;
+    background-color: var(--menu-bg);
+    border: 1px solid color-mix(in srgb, var(--text-color) 18%, transparent);
+    border-radius: 6px;
+    padding: 0.25rem;
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--bg-color) 55%, transparent);
+  }
+
+  .prop-type-menu.is-upward {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+
+  .prop-type-menu-heading {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--text-color) 55%, transparent);
+    padding: 0.2rem 0.5rem 0.15rem;
+    user-select: none;
+  }
+
+  .prop-type-menu-readonly {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.75rem;
+    color: color-mix(in srgb, var(--text-color) 65%, transparent);
+    padding: 0.3rem 0.5rem;
+    user-select: none;
+  }
+
+  .prop-type-menu-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: var(--text-color);
+    font-size: 0.8rem;
+    padding: 0.3rem 0.5rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+  }
+
+  .prop-type-menu-item:hover {
+    background-color: var(--active-highlight-bg);
+  }
+
+  .prop-type-menu-item.is-active {
+    color: color-mix(in srgb, var(--accent-color) 80%, var(--text-color));
+    font-weight: 500;
+  }
+
+  .prop-type-menu-item.is-danger:hover {
+    color: var(--accent-color);
+  }
+
+  .prop-type-menu-item-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  :global(.prop-type-menu-check) {
+    color: var(--accent-color);
+    flex-shrink: 0;
+  }
+
+  .prop-type-menu-divider {
+    height: 1px;
+    background-color: color-mix(in srgb, var(--text-color) 12%, transparent);
+    margin: 0.25rem 0.2rem;
   }
 
   .prop-key-btn {
@@ -992,7 +1264,7 @@
     font-weight: 500;
     font-size: 0.825rem;
     text-align: left;
-    padding: 0.1rem 0.25rem;
+    padding: 0.1rem 0.3rem;
     border-radius: 4px;
     cursor: pointer;
     overflow: hidden;
@@ -1017,19 +1289,6 @@
     min-width: 0;
   }
 
-  .prop-row-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.15rem;
-    opacity: 0.35;
-    transition: opacity 0.15s ease;
-  }
-
-  .prop-row:hover .prop-row-actions,
-  .prop-row:focus-within .prop-row-actions {
-    opacity: 1;
-  }
-
   .prop-type-select {
     background-color: var(--bg-color);
     color: var(--text-color);
@@ -1038,25 +1297,6 @@
     font-size: 0.7rem;
     padding: 0.1rem 0.2rem;
     cursor: pointer;
-  }
-
-  .prop-delete-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: transparent;
-    border: none;
-    color: var(--text-color);
-    opacity: 0.65;
-    padding: 0.2rem;
-    border-radius: 4px;
-    cursor: pointer;
-  }
-
-  .prop-delete-btn:hover {
-    opacity: 1;
-    background-color: var(--active-highlight-bg);
-    color: var(--accent-color);
   }
 
   .prop-val-col {
